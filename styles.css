@@ -416,8 +416,8 @@ main { padding: 8px 20px calc(env(safe-area-inset-bottom) + 130px); }
 }
 /* Reels: Instagram's video box is about 420 x 500px; the frame stops where the footer begins */
 .embed.reel { aspect-ratio: 21 / 25; }
-/* Google Drive player: original, uncropped 16:9 frame */
-.embed.drive { aspect-ratio: 16 / 9; }
+/* Google Drive player: uncropped. Tall frame so a vertical video fits whole, not squeezed under Google's bars */
+.embed.drive { aspect-ratio: auto; height: min(84vh, 760px); background: #000; }
 .embed.drive iframe { top: 0; height: 100%; }
 .embed iframe {
   position: absolute;
