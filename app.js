@@ -331,6 +331,15 @@ function sanitizeNoteHtml(html) {
   return out.join("");
 }
 
+// Plain text (blank line = new paragraph, single line break = <br>) to paragraph HTML
+function textToParagraphs(text) {
+  return text
+    .split(/\n{2,}/)
+    .filter((p) => p.trim())
+    .map((p) => `<p>${esc(p.trim()).replace(/\n/g, "<br>")}</p>`)
+    .join("");
+}
+
 // Plain text version of a stored note body (paragraphs separated by a blank line)
 function htmlToText(html) {
   const text = html.replace(/<\/p>/gi, "\n\n").replace(/<br>/gi, "\n");
@@ -524,7 +533,7 @@ function openReader(id) {
   $("#reader-title").textContent = currentNote.title;
   const body = $("#reader-body");
   if (currentNote.html) body.innerHTML = sanitizeNoteHtml(currentNote.html);
-  else body.textContent = currentNote.content || "";
+  else body.innerHTML = textToParagraphs(currentNote.content || ""); // older notes: rebuild paragraphs from text
   body.scrollTop = 0;
   readerEditing = false;
   body.contentEditable = "false";
@@ -900,11 +909,10 @@ clearVideosBtn.addEventListener("click", async () => {
 function setView(name) {
   $$(".view").forEach((v) => v.classList.toggle("is-active", v.id === `view-${name}`));
   $$(".dock-btn").forEach((b) => b.classList.toggle("is-active", b.dataset.view === name));
-  localStorage.setItem("mm-view", name);
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 $$(".dock-btn").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
-setView(localStorage.getItem("mm-view") === "feed" ? "feed" : "notes");
+setView("notes"); // always open on Mentor Notes
 
 /* ============ Shared-To-App Inbox (Android Share Sheet) ============ */
 // The service worker stores anything shared to the app in this cache.

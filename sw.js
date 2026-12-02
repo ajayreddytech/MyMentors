@@ -1,4 +1,4 @@
-const VERSION = "mymentors-v29";
+const VERSION = "mymentors-v32";
 const SHARE_CACHE = "mymentors-share-inbox";
 const SHELL = [
   "/",
@@ -48,8 +48,24 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(networkFirstPage(request));
     return;
   }
+  // App code: always try the network first so a reload shows the newest version
+  if (["script", "style", "document", "manifest"].includes(request.destination) || url.pathname.endsWith(".webmanifest")) {
+    event.respondWith(networkFirstAsset(request));
+    return;
+  }
   event.respondWith(staleWhileRevalidate(request));
 });
+
+async function networkFirstAsset(request) {
+  const cache = await caches.open(VERSION);
+  try {
+    const response = await fetch(request);
+    if (response.ok) cache.put(request, response.clone());
+    return response;
+  } catch {
+    return (await cache.match(request, { ignoreSearch: true })) || Response.error();
+  }
+}
 
 async function handleShare(request) {
   const form = await request.formData();
