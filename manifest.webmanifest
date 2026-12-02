@@ -24,7 +24,7 @@
       "text": "text",
       "url": "url",
       "files": [
-        { "name": "files", "accept": ["text/plain", ".txt", "video/*"] }
+        { "name": "files", "accept": ["text/plain", ".txt", ".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "video/*"] }
       ]
     }
   }

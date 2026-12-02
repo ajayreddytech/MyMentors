@@ -267,15 +267,111 @@ function renderNotes() {
   }
 }
 
-async function saveNote({ id = null, title, content }) {
+async function saveNote({ id = null, title, content, html }) {
   const payload = {
     title: (title || "").trim() || "Untitled Note",
     content,
     updatedAt: serverTimestamp(),
   };
+  if (html !== undefined) payload.html = html; // rich note body (pictures), null when there are none
   const col = collection(db, "users", user.uid, "notes");
   if (id) await setDoc(doc(col, id), payload, { merge: true });
   else await addDoc(col, { ...payload, order: -Date.now(), createdAt: serverTimestamp() }); // new notes go to the top
+}
+
+/* ============ Pictures & Word Files ============ */
+const SAFE_IMG_SRC = /^data:image\/(jpeg|png|gif|webp);base64,[A-Za-z0-9+/=]+$/;
+
+// Keep only text, line breaks, block structure and safe embedded pictures
+function sanitizeNoteHtml(html) {
+  const tpl = document.createElement("template");
+  tpl.innerHTML = html;
+  const out = [];
+  const walk = (node) => {
+    for (const n of node.childNodes) {
+      if (n.nodeType === Node.TEXT_NODE) out.push(esc(n.textContent));
+      else if (n.nodeName === "BR") out.push("<br>");
+      else if (n.nodeName === "IMG") {
+        const src = n.getAttribute("src") || "";
+        if (SAFE_IMG_SRC.test(src)) out.push(`<img src="${src}" alt="">`);
+      } else if (["DIV", "P", "LI", "H1", "H2", "H3", "H4"].includes(n.nodeName)) {
+        if (out.length && !out[out.length - 1].endsWith("<br>")) out.push("<br>");
+        walk(n);
+      } else walk(n);
+    }
+  };
+  walk(tpl.content);
+  return out.join("").replace(/(<br>\s*){3,}/g, "<br><br>").replace(/(<br>)+$/, "");
+}
+
+// Shrink a picture to fit comfortably inside one note (about 900 px, JPEG)
+async function compressImage(source) {
+  const bmp = await createImageBitmap(source);
+  const scale = Math.min(1, 900 / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  bmp.close?.();
+  return canvas.toDataURL("image/jpeg", 0.65);
+}
+
+async function importDocx(blob, name) {
+  if (!window.mammoth) return toast("Word Reader Didn't Load. Check Your Connection.");
+  const title = name.replace(/\.docx$/i, "");
+  const { value: rawHtml } = await mammoth.convertToHtml(
+    { arrayBuffer: await blob.arrayBuffer() },
+    {
+      convertImage: mammoth.images.imgElement(async (image) => {
+        const b64 = await image.read("base64");
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        return { src: await compressImage(new Blob([bytes], { type: image.contentType })) };
+      }),
+    },
+  );
+  const html = sanitizeNoteHtml(rawHtml);
+  const hasPictures = html.includes("<img ");
+  const plain = rawHtml.replace(/<\/(p|h[1-6]|li)>/gi, "\n").replace(/<br\s*\/?>/gi, "\n");
+  const content = new DOMParser().parseFromString(plain, "text/html").body.textContent.trim();
+  const htmlToStore = hasPictures ? html : null;
+  if (bytesOf(content) + bytesOf(htmlToStore || "") > MAX_NOTE_BYTES) {
+    return toast(`"${title}" Is Too Large To Store. Try Fewer Pictures.`);
+  }
+  await saveNote({ title, content, html: htmlToStore });
+  toast(`Saved "${title}"`);
+}
+
+$("#picture-input").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    await insertPictureAtCaret(file);
+    toast("Picture Added. Tap Save When Done.");
+  } catch (err) {
+    toast(`Couldn't Add Picture: ${err.message}`);
+  }
+});
+
+async function insertPictureAtCaret(file) {
+  const img = document.createElement("img");
+  img.src = await compressImage(file);
+  img.alt = "";
+  const sel = window.getSelection();
+  if (sel.rangeCount && readerBody.contains(sel.anchorNode)) {
+    const range = sel.getRangeAt(0);
+    range.deleteContents();
+    range.insertNode(img);
+    range.setStartAfter(img);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  } else {
+    readerBody.appendChild(img);
+  }
 }
 
 async function importTxt(filename, text) {
@@ -288,7 +384,10 @@ async function importTxt(filename, text) {
 $("#file-input").addEventListener("change", async (e) => {
   const files = [...e.target.files];
   e.target.value = "";
-  for (const f of files) await importTxt(f.name, await f.text());
+  for (const f of files) {
+    if (/\.docx$/i.test(f.name)) await importDocx(f, f.name);
+    else await importTxt(f.name, await f.text());
+  }
 });
 
 $("#note-search").addEventListener("input", renderNotes);
@@ -394,7 +493,8 @@ function openReader(id) {
   if (!currentNote) return;
   $("#reader-title").textContent = currentNote.title;
   const body = $("#reader-body");
-  body.textContent = currentNote.content || "";
+  if (currentNote.html) body.innerHTML = sanitizeNoteHtml(currentNote.html);
+  else body.textContent = currentNote.content || "";
   body.scrollTop = 0;
   readerEditing = false;
   body.contentEditable = "false";
@@ -472,10 +572,11 @@ async function finishReaderEdit() {
   readerTitle.textContent = title;
   setReaderEditLabel("Edit");
   if (!currentNote) return;
-  if (text === (currentNote.content || "") && title === currentNote.title) return;
-  if (bytesOf(text) > MAX_NOTE_BYTES) return toast("That Note Is Too Large To Store");
+  const html = readerBody.querySelector("img") ? sanitizeNoteHtml(readerBody.innerHTML) : null;
+  if (text === (currentNote.content || "") && title === currentNote.title && html === (currentNote.html || null)) return;
+  if (bytesOf(text) + bytesOf(html || "") > MAX_NOTE_BYTES) return toast("Too Large. Use Fewer or Smaller Pictures.");
   try {
-    await saveNote({ id: currentNote.id, title, content: text });
+    await saveNote({ id: currentNote.id, title, content: text, html });
     toast("Note Saved");
   } catch (err) {
     toast(`Couldn't Save Note: ${err.message}`);
@@ -524,6 +625,11 @@ readerMenu.addEventListener("click", async (e) => {
     case "size-down":
       readerSize = Math.max(14, readerSize - 1);
       applyReaderSize();
+      break;
+    case "picture":
+      setReaderMenu(false);
+      if (!readerEditing) startReaderEdit();
+      $("#picture-input").click();
       break;
     case "edit":
       setReaderMenu(false);
@@ -759,14 +865,17 @@ async function processShareInbox() {
     const payload = await payloadRes.json();
     const texts = [];
     const videos = [];
+    const docs = [];
     for (const f of payload.files || []) {
       const r = await cache.match(`/__share/file/${f.index}`);
       if (!r) continue;
       if ((f.type || "").startsWith("video/")) videos.push({ name: f.name, blob: await r.blob() });
+      else if (/\.docx$/i.test(f.name)) docs.push({ name: f.name, blob: await r.blob() });
       else texts.push({ name: f.name, text: await r.text() });
     }
 
     for (const f of texts) await importTxt(f.name, f.text);
+    for (const d of docs) await importDocx(d.blob, d.name);
     for (const v of videos) await uploadVideo(v.blob, v.name);
 
     const raw = [payload.title, payload.text, payload.url].filter(Boolean).join("\n").trim();
@@ -775,7 +884,7 @@ async function processShareInbox() {
       if (ig) {
         await saveFeedItem(ig, captionFrom(raw));
         setView("feed");
-      } else if (!texts.length && !videos.length) {
+      } else if (!texts.length && !videos.length && !docs.length) {
         const firstLine = raw.split("\n")[0].slice(0, 80);
         await saveNote({ title: firstLine || "Shared Note", content: raw });
         toast("Saved Shared Text As A Note");

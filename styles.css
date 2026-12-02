@@ -416,15 +416,9 @@ main { padding: 8px 20px calc(env(safe-area-inset-bottom) + 130px); }
 }
 /* Reels: Instagram's video box is about 420 x 500px; the frame stops where the footer begins */
 .embed.reel { aspect-ratio: 21 / 25; }
-/* Google Drive player: no Instagram crop. Tall frame so vertical videos fill the screen; Drive letterboxes the rest */
-.embed.drive { aspect-ratio: auto; height: min(84vh, 760px); background: #000; }
-/* Crop Google's title bar (top) and control bar (bottom) out of view; tap the video to play or pause.
-   Tune --drive-top / --drive-bottom if the crop cuts too much or too little. */
-:root { --drive-top: 44px; --drive-bottom: 76px; }
-.embed.drive iframe {
-  top: calc(var(--drive-top) * -1);
-  height: calc(100% + var(--drive-top) + var(--drive-bottom));
-}
+/* Google Drive player: original, uncropped 16:9 frame */
+.embed.drive { aspect-ratio: 16 / 9; }
+.embed.drive iframe { top: 0; height: 100%; }
 .embed iframe {
   position: absolute;
   left: 0;
@@ -568,6 +562,13 @@ dialog[open] { animation: fade-in 0.25s ease both; }
   border-radius: 10px;
   padding: 2px 8px;
   margin-left: -8px;
+}
+.sheet-body img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 14px 0;
+  border-radius: 12px;
 }
 .sheet-body.is-editing {
   outline: none;

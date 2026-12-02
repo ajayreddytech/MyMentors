@@ -79,8 +79,8 @@
             <h2 class="display">Mentor Notes</h2>
           </div>
           <div class="head-actions">
-            <label class="btn ghost" for="file-input"><span data-icon="upload"></span> Upload .txt</label>
-            <input id="file-input" type="file" accept=".txt,text/plain" multiple hidden />
+            <label class="btn ghost" for="file-input"><span data-icon="upload"></span> Upload</label>
+            <input id="file-input" type="file" accept=".txt,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden />
             <button id="new-note-btn" class="btn primary" type="button"><span data-icon="plus"></span> New Note</button>
             <button id="edit-notes-btn" class="icon-btn" type="button" title="Edit Notes" aria-label="Edit Notes"><span data-icon="edit"></span></button>
           </div>
@@ -138,6 +138,7 @@
             <button type="button" role="menuitem" data-act="size-up">Increase Font</button>
             <button type="button" role="menuitem" data-act="size-down">Decrease Font</button>
             <button type="button" role="menuitem" data-act="edit">Edit</button>
+            <button type="button" role="menuitem" data-act="picture">Add Picture</button>
             <button type="button" role="menuitem" data-act="delete" class="danger">Delete</button>
             <div class="menu-sep"></div>
             <p class="menu-label">Reading Theme</p>
@@ -175,6 +176,8 @@
     </form>
   </dialog>
 
+  <input id="picture-input" type="file" accept="image/*" hidden />
+
   <!-- Bulk Add -->
   <dialog id="bulk-dialog" aria-labelledby="bulk-heading">
     <div class="sheet compose">
@@ -196,6 +199,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
   <script type="module" src="/app.js"></script>
 </body>
