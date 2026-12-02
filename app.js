@@ -399,6 +399,8 @@ function openReader(id) {
   readerEditing = false;
   body.contentEditable = "false";
   body.classList.remove("is-editing");
+  readerTitle.contentEditable = "false";
+  readerTitle.classList.remove("is-editing");
   setReaderEditLabel("Edit");
   applyReaderSize();
   applyReadingTheme(readingTheme);
@@ -446,10 +448,14 @@ function setReaderEditLabel(text) {
   if (btn) btn.textContent = text;
 }
 
+const readerTitle = $("#reader-title");
+
 function startReaderEdit() {
   readerEditing = true;
   readerBody.contentEditable = "true";
   readerBody.classList.add("is-editing");
+  readerTitle.contentEditable = "true";
+  readerTitle.classList.add("is-editing");
   setReaderEditLabel("Save");
   readerBody.focus();
 }
@@ -458,18 +464,40 @@ async function finishReaderEdit() {
   if (!readerEditing) return;
   readerEditing = false;
   const text = readerBody.innerText.replace(/\n$/, "");
+  const title = readerTitle.innerText.replace(/\s+/g, " ").trim() || "Untitled Note";
   readerBody.contentEditable = "false";
   readerBody.classList.remove("is-editing");
+  readerTitle.contentEditable = "false";
+  readerTitle.classList.remove("is-editing");
+  readerTitle.textContent = title;
   setReaderEditLabel("Edit");
-  if (!currentNote || text === (currentNote.content || "")) return;
+  if (!currentNote) return;
+  if (text === (currentNote.content || "") && title === currentNote.title) return;
   if (bytesOf(text) > MAX_NOTE_BYTES) return toast("That Note Is Too Large To Store");
   try {
-    await saveNote({ id: currentNote.id, title: currentNote.title, content: text });
+    await saveNote({ id: currentNote.id, title, content: text });
     toast("Note Saved");
   } catch (err) {
     toast(`Couldn't Save Note: ${err.message}`);
   }
 }
+
+// Tapping the title also starts editing
+readerTitle.addEventListener("click", () => {
+  if (!readerEditing) startReaderEdit();
+});
+
+// Tapping or clicking the text starts editing, with the cursor where you tapped
+readerBody.addEventListener("click", (e) => {
+  if (readerEditing) return;
+  startReaderEdit();
+  const range = document.caretRangeFromPoint?.(e.clientX, e.clientY);
+  if (range) {
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+});
 
 async function closeReader() {
   await finishReaderEdit();
@@ -783,12 +811,12 @@ window.addEventListener("blur", () => {
     if (active?.tagName !== "IFRAME") return;
     $$(".embed iframe").forEach((f) => {
       if (f === active) {
-        if (f.getAttribute("src") === "about:blank" && f.dataset.src) f.src = f.dataset.src;
+        if (f.getAttribute("src") === "/blank.html" && f.dataset.src) f.src = f.dataset.src;
         return;
       }
-      if (f.getAttribute("src") === "about:blank") return;
+      if (f.getAttribute("src") === "/blank.html") return;
       f.dataset.src = f.getAttribute("src");
-      f.src = "about:blank";
+      f.src = "/blank.html"; // same-origin black page, so stopped cards stay dark instead of white
     });
   }, 0);
 });
