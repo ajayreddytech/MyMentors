@@ -396,6 +396,10 @@ function openReader(id) {
   const body = $("#reader-body");
   body.textContent = currentNote.content || "";
   body.scrollTop = 0;
+  readerEditing = false;
+  body.contentEditable = "false";
+  body.classList.remove("is-editing");
+  setReaderEditLabel("Edit");
   applyReaderSize();
   applyReadingTheme(readingTheme);
   setReaderMenu(false);
@@ -433,6 +437,51 @@ document.addEventListener("click", (e) => {
 });
 $("#reader").addEventListener("close", () => setReaderMenu(false));
 
+/* Inline editing inside the reader: tap the text to place the cursor and type */
+const readerBody = $("#reader-body");
+let readerEditing = false;
+
+function setReaderEditLabel(text) {
+  const btn = readerMenu.querySelector('[data-act="edit"]');
+  if (btn) btn.textContent = text;
+}
+
+function startReaderEdit() {
+  readerEditing = true;
+  readerBody.contentEditable = "true";
+  readerBody.classList.add("is-editing");
+  setReaderEditLabel("Save");
+  readerBody.focus();
+}
+
+async function finishReaderEdit() {
+  if (!readerEditing) return;
+  readerEditing = false;
+  const text = readerBody.innerText.replace(/\n$/, "");
+  readerBody.contentEditable = "false";
+  readerBody.classList.remove("is-editing");
+  setReaderEditLabel("Edit");
+  if (!currentNote || text === (currentNote.content || "")) return;
+  if (bytesOf(text) > MAX_NOTE_BYTES) return toast("That Note Is Too Large To Store");
+  try {
+    await saveNote({ id: currentNote.id, title: currentNote.title, content: text });
+    toast("Note Saved");
+  } catch (err) {
+    toast(`Couldn't Save Note: ${err.message}`);
+  }
+}
+
+async function closeReader() {
+  await finishReaderEdit();
+  $("#reader").close();
+}
+$("#reader").addEventListener("cancel", (e) => {
+  if (readerEditing) {
+    e.preventDefault();
+    closeReader();
+  }
+});
+
 readerMenu.addEventListener("click", async (e) => {
   const theme = e.target.closest("[data-reading-theme]");
   if (theme) return applyReadingTheme(theme.dataset.readingTheme);
@@ -448,12 +497,9 @@ readerMenu.addEventListener("click", async (e) => {
       readerSize = Math.max(14, readerSize - 1);
       applyReaderSize();
       break;
-    case "edit": {
-      const note = currentNote;
-      $("#reader").close();
-      openComposer(note);
-      break;
-    }
+    case "edit":
+      setReaderMenu(false);
+      return readerEditing ? finishReaderEdit() : startReaderEdit();
     case "delete":
       if (!currentNote || !confirm(`Delete "${currentNote.title}"? This Can't Be Undone.`)) return;
       await deleteDoc(doc(db, "users", user.uid, "notes", currentNote.id));
@@ -463,7 +509,7 @@ readerMenu.addEventListener("click", async (e) => {
   }
 });
 
-$("#reader-close").addEventListener("click", () => $("#reader").close());
+$("#reader-close").addEventListener("click", closeReader);
 
 /* Composer (new / edit) */
 function openComposer(note = null) {
@@ -493,11 +539,11 @@ function renderFeed() {
       // Instagram embeds are cropped to the video itself (see .embed iframe in styles.css)
       const media =
         f.kind === "drive"
-          ? `<div class="embed drive"><iframe src="${esc(f.embed)}" title="Google Drive Video" loading="lazy" allow="autoplay; fullscreen" allowfullscreen></iframe></div>`
+          ? `<div class="embed drive"><iframe src="${esc(f.embed)}" title="Google Drive Video" loading="${i < 4 ? "eager" : "lazy"}" allow="autoplay; fullscreen" allowfullscreen></iframe></div>`
           : f.kind === "video"
           ? `<div class="embed video"><video src="${esc(f.src)}" controls playsinline preload="metadata"></video></div>`
           : `<div class="embed ${f.kind === "post" ? "post" : "reel"}">
-              <iframe src="${esc(f.embed)}" title="Instagram ${esc(LABEL[f.kind] || "Post")}" loading="lazy"
+              <iframe src="${esc(f.embed)}" title="Instagram ${esc(LABEL[f.kind] || "Post")}" loading="${i < 4 ? "eager" : "lazy"}"
                 allow="encrypted-media; fullscreen; clipboard-write; autoplay" allowfullscreen scrolling="no"></iframe>
             </div>`;
       return `
@@ -717,3 +763,32 @@ async function processShareInbox() {
     if (location.search.includes("share=1")) history.replaceState(null, "", "/");
   }
 }
+
+/* ============ One Video at a Time ============ */
+// Uploaded videos: pause every other <video> when one starts playing
+document.addEventListener(
+  "play",
+  (e) => {
+    if (e.target.tagName !== "VIDEO") return;
+    $$("video").forEach((v) => v !== e.target && v.pause());
+  },
+  true,
+);
+
+// Drive and Instagram players can't be paused from outside, so when a player frame takes focus
+// the other frames are reset to blank (which stops them). Tapping a stopped card loads it again.
+window.addEventListener("blur", () => {
+  setTimeout(() => {
+    const active = document.activeElement;
+    if (active?.tagName !== "IFRAME") return;
+    $$(".embed iframe").forEach((f) => {
+      if (f === active) {
+        if (f.getAttribute("src") === "about:blank" && f.dataset.src) f.src = f.dataset.src;
+        return;
+      }
+      if (f.getAttribute("src") === "about:blank") return;
+      f.dataset.src = f.getAttribute("src");
+      f.src = "about:blank";
+    });
+  }, 0);
+});

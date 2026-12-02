@@ -561,6 +561,12 @@ dialog[open] { animation: fade-in 0.25s ease both; }
 .sheet[data-reading="forest"]   { --r-bg: #0f1d17; --r-text: #cfe0cf; --r-line: rgba(207, 224, 207, 0.12); }
 .sheet[data-reading="dusk"]     { --r-bg: #1d1530; --r-text: #e6dcc8; --r-line: rgba(230, 220, 200, 0.12); }
 .sheet[data-reading="navy"]     { --r-bg: #0b1a33; --r-text: #e8d29a; --r-line: rgba(232, 210, 154, 0.14); }
+.sheet-body.is-editing {
+  outline: none;
+  caret-color: var(--a2);
+  box-shadow: inset 0 0 0 1px var(--r-line, var(--border));
+  border-radius: 12px;
+}
 .sheet-head .icon-btn {
   color: var(--r-text, var(--text));
   background: transparent;
