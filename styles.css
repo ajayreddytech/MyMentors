@@ -323,6 +323,29 @@ main { padding: 8px 20px calc(env(safe-area-inset-bottom) + 130px); }
   transition: background 0.2s, border-color 0.2s;
 }
 .note-card.selected .select-dot { background: var(--a2); border-color: var(--a2); }
+.note-section { margin: 0 0 36px; }
+.note-section + .note-section { margin-top: 12px; }
+.section-label {
+  margin: 0 0 16px 4px;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.section-label::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(201, 168, 92, 0.45), transparent);
+}
+.note-card { -webkit-touch-callout: none; user-select: none; }
+.delete-btn { color: #ff8a80; border-color: rgba(255, 138, 128, 0.35); }
+.delete-btn:disabled { opacity: 0.35; }
+/* An empty section (only visible in edit mode) is a drop target */
+.note-section .notes-grid:empty { min-height: 56px; border: 1px dashed rgba(201, 168, 92, 0.3); border-radius: 14px; }
 .sortable-ghost { opacity: 0.35; }
 .sortable-chosen { transform: scale(1.02); box-shadow: 0 18px 40px -16px var(--a2); }
 .edit-bar {

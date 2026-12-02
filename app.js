@@ -240,23 +240,35 @@ function sortedNotes() {
   );
 }
 
+// Pinned notes are "Reading Now"; everything else is "All Notes". New notes are pinned.
+const isPinned = (n) => n.pinned === true;
+
+function noteCard(n, i) {
+  return `
+      <article class="card note-card${editMode ? " editing" : ""}${selected.has(n.id) ? " selected" : ""}" tabindex="0" role="button" data-id="${esc(n.id)}" style="animation-delay:${Math.min(i, 12) * 30}ms">
+        ${editMode ? '<span class="select-dot" aria-hidden="true"></span>' : ""}
+        <h3>${esc(n.title)}</h3>
+      </article>`;
+}
+
 function renderNotes() {
   const q = $("#note-search").value.trim().toLowerCase();
   const source = editMode ? workingNotes : sortedNotes();
   const list = q ? source.filter((n) => `${n.title} ${n.content}`.toLowerCase().includes(q)) : source;
+  const reading = list.filter(isPinned);
+  const others = list.filter((n) => !isPinned(n));
 
-  $("#notes-list").innerHTML = list
-    .map(
-      (n, i) => `
-      <article class="card note-card${editMode ? " editing" : ""}${selected.has(n.id) ? " selected" : ""}" tabindex="0" role="button" data-id="${esc(n.id)}" style="animation-delay:${Math.min(i, 12) * 30}ms">
-        ${editMode ? '<span class="select-dot" aria-hidden="true"></span>' : ""}
-        <h3>${esc(n.title)}</h3>
-      </article>`,
-    )
-    .join("");
-  $("#edit-bar").classList.toggle("hidden", !editMode);
-  $("#delete-selected").textContent = `Delete Selected (${selected.size})`;
-  $("#delete-selected").disabled = selected.size === 0;
+  // Edit mode always shows both sections so a note can be dragged into either one
+  let html = "";
+  if (reading.length || editMode) {
+    html += `<section class="note-section"><h3 class="section-label">Reading Now</h3><div class="notes-grid" data-section="reading">${reading.map(noteCard).join("")}</div></section>`;
+  }
+  if (others.length || editMode) {
+    html += `<section class="note-section"><h3 class="section-label">All Notes</h3><div class="notes-grid" data-section="all">${others.map(noteCard).join("")}</div></section>`;
+  }
+  $("#notes-list").innerHTML = html;
+  bindSortables();
+  updateDeleteButton();
 
   const empty = $("#notes-empty");
   empty.classList.toggle("hidden", list.length > 0);
@@ -276,7 +288,7 @@ async function saveNote({ id = null, title, content, html }) {
   if (html !== undefined) payload.html = html; // rich note body (pictures), null when there are none
   const col = collection(db, "users", user.uid, "notes");
   if (id) await setDoc(doc(col, id), payload, { merge: true });
-  else await addDoc(col, { ...payload, order: -Date.now(), createdAt: serverTimestamp() }); // new notes go to the top
+  else await addDoc(col, { ...payload, pinned: true, order: -Date.now(), createdAt: serverTimestamp() }); // new notes start in Reading Now
 }
 
 /* ============ Pictures & Word Files ============ */
@@ -438,21 +450,46 @@ const selected = new Set();
 const pendingDelete = new Set();
 
 const notesList = $("#notes-list");
-const sortable = window.Sortable
-  ? new Sortable(notesList, {
-      animation: 180,
-      delay: 250,
-      delayOnTouchOnly: true,
-      touchStartThreshold: 6,
-      ghostClass: "sortable-ghost",
-      chosenClass: "sortable-chosen",
-      disabled: true,
-      onEnd: () => {
-        const ids = [...notesList.children].map((el) => el.dataset.id);
-        workingNotes.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
-      },
-    })
-  : null;
+let sortables = [];
+
+// One Sortable per section, sharing a group so a note can move between Reading Now and All Notes
+function bindSortables() {
+  sortables.forEach((s) => s.destroy());
+  sortables = [];
+  if (!window.Sortable) return;
+  $$("#notes-list .notes-grid").forEach((el) =>
+    sortables.push(
+      new Sortable(el, {
+        group: "notes",
+        animation: 180,
+        delay: 250,
+        delayOnTouchOnly: true,
+        touchStartThreshold: 6,
+        ghostClass: "sortable-ghost",
+        chosenClass: "sortable-chosen",
+        disabled: !editMode,
+        onEnd: onNotesDropped,
+      }),
+    ),
+  );
+}
+
+// Rebuild the saved order from what's on screen; moving into a section sets pinned to match it
+function onNotesDropped(evt) {
+  const note = workingNotes.find((n) => n.id === evt.item.dataset.id);
+  const section = evt.to.dataset.section;
+  if (note) note.pinned = section === "reading";
+  const ids = $$("#notes-list .notes-grid .note-card").map((el) => el.dataset.id);
+  workingNotes = ids.map((id) => workingNotes.find((n) => n.id === id)).filter(Boolean);
+  setTimeout(renderNotes, 0);
+}
+
+function updateDeleteButton() {
+  const btn = $("#delete-selected");
+  btn.style.display = editMode ? "" : "none";
+  btn.innerHTML = icon("trash");
+  btn.disabled = selected.size === 0;
+}
 
 function setEditIcon(on) {
   const btn = $("#edit-notes-btn");
@@ -464,12 +501,11 @@ function setEditIcon(on) {
 
 function startEditing() {
   editMode = true;
-  workingNotes = sortedNotes();
+  workingNotes = sortedNotes().map((n) => ({ ...n })); // copies, so changes don't touch the live list
   selected.clear();
   pendingDelete.clear();
   $("#note-search").value = "";
   $("#note-search").disabled = true;
-  sortable?.option("disabled", false);
   setEditIcon(true);
   renderNotes();
 }
@@ -481,7 +517,9 @@ async function finishEditing() {
   const base = collection(db, "users", user.uid, "notes");
   const batch = writeBatch(db);
   workingNotes.forEach((n, i) => {
-    if (n.order !== i) batch.update(doc(base, n.id), { order: i });
+    const original = notes.find((o) => o.id === n.id);
+    const pinChanged = original && isPinned(original) !== isPinned(n);
+    if (original?.order !== i || pinChanged) batch.update(doc(base, n.id), { order: i, pinned: isPinned(n) });
   });
   deleteIds.forEach((id) => batch.delete(doc(base, id)));
   try {
@@ -494,7 +532,6 @@ async function finishEditing() {
   selected.clear();
   pendingDelete.clear();
   $("#note-search").disabled = false;
-  sortable?.option("disabled", true);
   setEditIcon(false);
   renderNotes();
   toast("Notes Saved");
@@ -509,15 +546,50 @@ $("#delete-selected").addEventListener("click", () => {
   renderNotes();
 });
 
+/* Long press a note to pin or unpin it (outside edit mode) */
+let pressTimer = null;
+let pressFired = false;
+async function pinNote(id) {
+  const note = notes.find((n) => n.id === id);
+  if (!note) return;
+  const pinned = !isPinned(note);
+  try {
+    await setDoc(doc(db, "users", user.uid, "notes", id), { pinned }, { merge: true });
+    toast(pinned ? "Pinned To Reading Now" : "Moved To All Notes");
+  } catch (err) {
+    toast(`Couldn't Update: ${err.message}`);
+  }
+}
+notesList.addEventListener("pointerdown", (e) => {
+  const card = e.target.closest(".note-card");
+  if (!card || editMode) return;
+  pressFired = false;
+  clearTimeout(pressTimer);
+  pressTimer = setTimeout(() => {
+    pressFired = true;
+    navigator.vibrate?.(25);
+    pinNote(card.dataset.id);
+  }, 550);
+});
+["pointerup", "pointerleave", "pointercancel", "pointermove"].forEach((type) =>
+  notesList.addEventListener(type, () => clearTimeout(pressTimer)),
+);
+notesList.addEventListener("contextmenu", (e) => {
+  if (e.target.closest(".note-card")) e.preventDefault();
+});
+
 notesList.addEventListener("click", (e) => {
+  if (pressFired) {
+    pressFired = false;
+    return;
+  }
   const card = e.target.closest(".note-card");
   if (!card) return;
   if (editMode) {
     const id = card.dataset.id;
     selected.has(id) ? selected.delete(id) : selected.add(id);
     card.classList.toggle("selected", selected.has(id));
-    $("#delete-selected").textContent = `Delete Selected (${selected.size})`;
-    $("#delete-selected").disabled = selected.size === 0;
+    updateDeleteButton();
     return;
   }
   openReader(card.dataset.id);
@@ -530,6 +602,7 @@ notesList.addEventListener("keydown", (e) => {
 function openReader(id) {
   currentNote = notes.find((n) => n.id === id);
   if (!currentNote) return;
+  $("#reader-pin").textContent = isPinned(currentNote) ? "Unpin From Reading Now" : "Pin To Reading Now";
   $("#reader-title").textContent = currentNote.title;
   const body = $("#reader-body");
   if (currentNote.html) body.innerHTML = sanitizeNoteHtml(currentNote.html);
@@ -667,6 +740,20 @@ readerMenu.addEventListener("click", async (e) => {
       readerSize = Math.max(14, readerSize - 1);
       applyReaderSize();
       break;
+    case "pin": {
+      setReaderMenu(false);
+      if (!currentNote) break;
+      const pinned = !isPinned(currentNote);
+      try {
+        await setDoc(doc(db, "users", user.uid, "notes", currentNote.id), { pinned }, { merge: true });
+      } catch (err) {
+        toast(`Couldn't Update: ${err.message}`);
+        break;
+      }
+      $("#reader-pin").textContent = pinned ? "Unpin From Reading Now" : "Pin To Reading Now";
+      toast(pinned ? "Pinned To Reading Now" : "Moved To All Notes");
+      break;
+    }
     case "picture":
       setReaderMenu(false);
       if (!readerEditing) startReaderEdit();

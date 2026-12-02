@@ -83,14 +83,12 @@
             <input id="file-input" type="file" accept=".txt,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden />
             <button id="new-note-btn" class="btn primary" type="button"><span data-icon="plus"></span> New Note</button>
             <button id="edit-notes-btn" class="icon-btn" type="button" title="Edit Notes" aria-label="Edit Notes"><span data-icon="edit"></span></button>
+            <button id="delete-selected" class="icon-btn delete-btn" type="button" disabled style="display:none" title="Delete Selected" aria-label="Delete Selected"><span data-icon="trash"></span></button>
           </div>
         </div>
         <input id="note-search" class="field search" type="search" placeholder="Search Your Notes…" />
-        <div id="notes-list" class="notes-grid"></div>
+        <div id="notes-list"></div>
         <div id="notes-empty" class="empty hidden"></div>
-        <div id="edit-bar" class="edit-bar hidden">
-          <button id="delete-selected" class="btn danger" type="button" disabled>Delete Selected (0)</button>
-        </div>
       </section>
 
       <!-- Feed -->
@@ -140,6 +138,7 @@
             <button type="button" role="menuitem" data-act="size-down">Decrease Font</button>
             <button type="button" role="menuitem" data-act="edit">Edit</button>
             <button type="button" role="menuitem" data-act="picture">Add Picture</button>
+            <button type="button" role="menuitem" data-act="pin" id="reader-pin">Pin To Reading Now</button>
             <button type="button" role="menuitem" data-act="delete" class="danger">Delete</button>
             <div class="menu-sep"></div>
             <p class="menu-label">Reading Theme</p>
