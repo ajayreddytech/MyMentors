@@ -102,6 +102,7 @@
             <input id="video-input" type="file" accept="video/*" multiple hidden />
             <label class="btn ghost" for="qr-input"><span data-icon="plus"></span> Scan QR</label>
             <input id="qr-input" type="file" accept="image/*" multiple hidden />
+            <button id="bulk-open" class="btn ghost" type="button"><span data-icon="plus"></span> Paste Many Links</button>
           </div>
         </div>
         <form id="add-link-form" class="add-link" autocomplete="off">
@@ -169,6 +170,24 @@
         </div>
       </div>
     </form>
+  </dialog>
+
+  <!-- Bulk Add -->
+  <dialog id="bulk-dialog" aria-labelledby="bulk-heading">
+    <div class="sheet compose">
+      <div class="sheet-head">
+        <h3 id="bulk-heading">Paste Many Links</h3>
+        <button class="icon-btn" type="button" id="bulk-close" aria-label="Close"><span data-icon="close"></span></button>
+      </div>
+      <div class="compose-body">
+        <p class="muted hint">One Instagram or Google Drive Link per Line. Each Link Is Added as Its Own Feed Item.</p>
+        <textarea id="bulk-input" class="field" placeholder="Paste Links Here…"></textarea>
+        <div class="compose-actions">
+          <button class="btn ghost" type="button" id="bulk-cancel">Cancel</button>
+          <button id="bulk-add" class="btn primary" type="button">Add All Links</button>
+        </div>
+      </div>
+    </div>
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

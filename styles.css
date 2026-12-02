@@ -353,6 +353,14 @@ main { padding: 8px 20px calc(env(safe-area-inset-bottom) + 130px); }
 /* Feed */
 .add-link { display: flex; gap: 10px; margin-bottom: 26px; max-width: 680px; }
 .add-link .field { flex: 1; min-width: 0; }
+#bulk-input {
+  min-height: 300px;
+  resize: vertical;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.hint { font-size: 14px; }
 .feed { display: grid; grid-template-columns: 1fr; gap: 24px; justify-items: center; }
 /* Bare feed item: no card, no text, just the media centered on screen */
 :root { --ig-header: 56px; --ig-footer: 170px; }
@@ -410,7 +418,13 @@ main { padding: 8px 20px calc(env(safe-area-inset-bottom) + 130px); }
 .embed.reel { aspect-ratio: 21 / 25; }
 /* Google Drive player: no Instagram crop. Tall frame so vertical videos fill the screen; Drive letterboxes the rest */
 .embed.drive { aspect-ratio: auto; height: min(84vh, 760px); background: #000; }
-.embed.drive iframe { top: 0; height: 100%; }
+/* Crop Google's title bar (top) and control bar (bottom) out of view; tap the video to play or pause.
+   Tune --drive-top / --drive-bottom if the crop cuts too much or too little. */
+:root { --drive-top: 44px; --drive-bottom: 76px; }
+.embed.drive iframe {
+  top: calc(var(--drive-top) * -1);
+  height: calc(100% + var(--drive-top) + var(--drive-bottom));
+}
 .embed iframe {
   position: absolute;
   left: 0;

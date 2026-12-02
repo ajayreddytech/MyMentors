@@ -614,6 +614,42 @@ $("#qr-input").addEventListener("change", async (e) => {
   }
 });
 
+/* Bulk add: paste many links, one per line */
+$("#bulk-open").addEventListener("click", () => $("#bulk-dialog").showModal());
+$("#bulk-close").addEventListener("click", () => $("#bulk-dialog").close());
+$("#bulk-cancel").addEventListener("click", () => $("#bulk-dialog").close());
+
+$("#bulk-add").addEventListener("click", async () => {
+  const input = $("#bulk-input");
+  const items = new Map();
+  for (const line of input.value.split(/\s+/)) {
+    const item = parseInstagram(line) || parseDrive(line);
+    if (item) items.set(item.id, item);
+  }
+  if (!items.size) return toast("No Instagram or Drive Links Found");
+
+  const col = collection(db, "users", user.uid, "feed");
+  const all = [...items.values()];
+  try {
+    for (let i = 0; i < all.length; i += 400) {
+      const batch = writeBatch(db);
+      all.slice(i, i + 400).forEach((item) =>
+        batch.set(
+          doc(col, item.id),
+          { kind: item.kind, url: item.url, embed: item.embed, createdAt: serverTimestamp() },
+          { merge: true },
+        ),
+      );
+      await batch.commit();
+    }
+  } catch (err) {
+    return toast(`Couldn't Add Links: ${err.message}`);
+  }
+  input.value = "";
+  $("#bulk-dialog").close();
+  toast(`Added ${all.length} Link(s) To Your Feed`);
+});
+
 $("#feed-list").addEventListener("click", async (e) => {
   const btn = e.target.closest("[data-del-feed]");
   if (!btn || !confirm("Remove This From Your Feed?")) return;
