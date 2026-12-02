@@ -22,6 +22,7 @@ import {
   query,
   orderBy,
   serverTimestamp,
+  writeBatch,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import {
   getStorage,
@@ -46,6 +47,7 @@ const ICONS = {
   palette: '<circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 1 0 0 20c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4c3 0 5.6-2.5 5.6-5.5C22.5 6 18 2 12 2z"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
   more: '<circle cx="5" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.8" fill="currentColor" stroke="none"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
 };
@@ -53,7 +55,7 @@ const icon = (name) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] ?? ""}</svg>`;
 $$("[data-icon]").forEach((el) => (el.innerHTML = icon(el.dataset.icon)));
 
-const LABEL = { post: "Post", reel: "Reel", tv: "IGTV", video: "Video" };
+const LABEL = { post: "Post", reel: "Reel", tv: "IGTV", video: "Video", drive: "Drive Video" };
 const MAX_NOTE_BYTES = 900_000; // Firestore documents are capped at 1 MiB
 
 const toDate = (v) => (v?.toDate ? v.toDate() : v ? new Date(v) : new Date());
@@ -85,6 +87,20 @@ function parseInstagram(text) {
     kind,
     url: `https://www.instagram.com/${path}/${code}/`,
     embed: `https://www.instagram.com/${path}/${code}/embed/`,
+  };
+}
+
+/* ============ Google Drive Link Parsing ============ */
+// Accepts drive.google.com/file/d/ID/..., ...open?id=ID and ...uc?id=ID; plays the file in Google's own player
+function parseDrive(text) {
+  const m = text?.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?id=)([\w-]+)/i);
+  if (!m) return null;
+  const id = m[1];
+  return {
+    id: `drive_${id}`,
+    kind: "drive",
+    url: `https://drive.google.com/file/d/${id}/view`,
+    embed: `https://drive.google.com/file/d/${id}/preview`,
   };
 }
 
@@ -199,10 +215,10 @@ function startListeners(uid) {
   stopListeners();
   const opts = { serverTimestamps: "estimate" };
   unsubNotes = onSnapshot(
-    query(collection(db, "users", uid, "notes"), orderBy("updatedAt", "desc")),
+    collection(db, "users", uid, "notes"),
     (snap) => {
       notes = snap.docs.map((d) => ({ id: d.id, ...d.data(opts) }));
-      renderNotes();
+      if (!editMode) renderNotes();
     },
     (err) => toast(`Notes Sync: ${err.message}`),
   );
@@ -217,20 +233,30 @@ function startListeners(uid) {
 }
 
 /* ============ Notes ============ */
+// Saved order: notes sort by their `order` number; notes without one fall to the bottom, newest first.
+function sortedNotes() {
+  return [...notes].sort(
+    (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || toDate(b.createdAt) - toDate(a.createdAt),
+  );
+}
+
 function renderNotes() {
   const q = $("#note-search").value.trim().toLowerCase();
-  const list = q
-    ? notes.filter((n) => `${n.title} ${n.content}`.toLowerCase().includes(q))
-    : notes;
+  const source = editMode ? workingNotes : sortedNotes();
+  const list = q ? source.filter((n) => `${n.title} ${n.content}`.toLowerCase().includes(q)) : source;
 
   $("#notes-list").innerHTML = list
     .map(
       (n, i) => `
-      <article class="card note-card" tabindex="0" role="button" data-id="${esc(n.id)}" style="animation-delay:${Math.min(i, 12) * 30}ms">
+      <article class="card note-card${editMode ? " editing" : ""}${selected.has(n.id) ? " selected" : ""}" tabindex="0" role="button" data-id="${esc(n.id)}" style="animation-delay:${Math.min(i, 12) * 30}ms">
+        ${editMode ? '<span class="select-dot" aria-hidden="true"></span>' : ""}
         <h3>${esc(n.title)}</h3>
       </article>`,
     )
     .join("");
+  $("#edit-bar").classList.toggle("hidden", !editMode);
+  $("#delete-selected").textContent = `Delete Selected (${selected.size})`;
+  $("#delete-selected").disabled = selected.size === 0;
 
   const empty = $("#notes-empty");
   empty.classList.toggle("hidden", list.length > 0);
@@ -249,7 +275,7 @@ async function saveNote({ id = null, title, content }) {
   };
   const col = collection(db, "users", user.uid, "notes");
   if (id) await setDoc(doc(col, id), payload, { merge: true });
-  else await addDoc(col, { ...payload, createdAt: serverTimestamp() });
+  else await addDoc(col, { ...payload, order: -Date.now(), createdAt: serverTimestamp() }); // new notes go to the top
 }
 
 async function importTxt(filename, text) {
@@ -267,12 +293,99 @@ $("#file-input").addEventListener("change", async (e) => {
 
 $("#note-search").addEventListener("input", renderNotes);
 
-$("#notes-list").addEventListener("click", (e) => {
-  const card = e.target.closest(".note-card");
-  if (card) openReader(card.dataset.id);
+/* Edit mode: reorder by dragging (press and hold on touch screens), select to delete, save on the check icon */
+let editMode = false;
+let workingNotes = [];
+const selected = new Set();
+const pendingDelete = new Set();
+
+const notesList = $("#notes-list");
+const sortable = window.Sortable
+  ? new Sortable(notesList, {
+      animation: 180,
+      delay: 250,
+      delayOnTouchOnly: true,
+      touchStartThreshold: 6,
+      ghostClass: "sortable-ghost",
+      chosenClass: "sortable-chosen",
+      disabled: true,
+      onEnd: () => {
+        const ids = [...notesList.children].map((el) => el.dataset.id);
+        workingNotes.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+      },
+    })
+  : null;
+
+function setEditIcon(on) {
+  const btn = $("#edit-notes-btn");
+  btn.innerHTML = icon(on ? "check" : "edit");
+  btn.setAttribute("aria-label", on ? "Save Notes" : "Edit Notes");
+  btn.title = on ? "Save Notes" : "Edit Notes";
+  btn.classList.toggle("is-on", on);
+}
+
+function startEditing() {
+  editMode = true;
+  workingNotes = sortedNotes();
+  selected.clear();
+  pendingDelete.clear();
+  $("#note-search").value = "";
+  $("#note-search").disabled = true;
+  sortable?.option("disabled", false);
+  setEditIcon(true);
+  renderNotes();
+}
+
+async function finishEditing() {
+  const deleteIds = [...pendingDelete];
+  if (deleteIds.length && !confirm(`Delete ${deleteIds.length} Note(s)? This Can't Be Undone.`)) return;
+
+  const base = collection(db, "users", user.uid, "notes");
+  const batch = writeBatch(db);
+  workingNotes.forEach((n, i) => {
+    if (n.order !== i) batch.update(doc(base, n.id), { order: i });
+  });
+  deleteIds.forEach((id) => batch.delete(doc(base, id)));
+  try {
+    await batch.commit();
+  } catch (err) {
+    return toast(`Couldn't Save Notes: ${err.message}`);
+  }
+
+  editMode = false;
+  selected.clear();
+  pendingDelete.clear();
+  $("#note-search").disabled = false;
+  sortable?.option("disabled", true);
+  setEditIcon(false);
+  renderNotes();
+  toast("Notes Saved");
+}
+
+$("#edit-notes-btn").addEventListener("click", () => (editMode ? finishEditing() : startEditing()));
+
+$("#delete-selected").addEventListener("click", () => {
+  selected.forEach((id) => pendingDelete.add(id));
+  workingNotes = workingNotes.filter((n) => !selected.has(n.id));
+  selected.clear();
+  renderNotes();
 });
-$("#notes-list").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && e.target.classList?.contains("note-card")) openReader(e.target.dataset.id);
+
+notesList.addEventListener("click", (e) => {
+  const card = e.target.closest(".note-card");
+  if (!card) return;
+  if (editMode) {
+    const id = card.dataset.id;
+    selected.has(id) ? selected.delete(id) : selected.add(id);
+    card.classList.toggle("selected", selected.has(id));
+    $("#delete-selected").textContent = `Delete Selected (${selected.size})`;
+    $("#delete-selected").disabled = selected.size === 0;
+    return;
+  }
+  openReader(card.dataset.id);
+});
+notesList.addEventListener("keydown", (e) => {
+  if (!editMode && e.key === "Enter" && e.target.classList?.contains("note-card")) openReader(e.target.dataset.id);
 });
 
 /* Reader */
@@ -293,7 +406,7 @@ function applyReaderSize() {
   localStorage.setItem("mm-reader-size", String(readerSize));
 }
 /* Reading menu: font size, edit, delete and reading theme in one popover */
-const READING_THEMES = ["paper", "sepia", "forest", "night", "midnight"];
+const READING_THEMES = ["night", "midnight", "espresso", "forest", "dusk", "navy"];
 let readingTheme = READING_THEMES.includes(localStorage.getItem("mm-reading-theme"))
   ? localStorage.getItem("mm-reading-theme")
   : "night";
@@ -379,7 +492,9 @@ function renderFeed() {
     .map((f, i) => {
       // Instagram embeds are cropped to the video itself (see .embed iframe in styles.css)
       const media =
-        f.kind === "video"
+        f.kind === "drive"
+          ? `<div class="embed drive"><iframe src="${esc(f.embed)}" title="Google Drive Video" loading="lazy" allow="autoplay; fullscreen" allowfullscreen></iframe></div>`
+          : f.kind === "video"
           ? `<div class="embed video"><video src="${esc(f.src)}" controls playsinline preload="metadata"></video></div>`
           : `<div class="embed ${f.kind === "post" ? "post" : "reel"}">
               <iframe src="${esc(f.embed)}" title="Instagram ${esc(LABEL[f.kind] || "Post")}" loading="lazy"
@@ -457,8 +572,8 @@ $("#video-input").addEventListener("change", async (e) => {
 $("#add-link-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const input = $("#link-input");
-  const item = parseInstagram(input.value);
-  if (!item) return toast("That Doesn't Look Like An Instagram Post, Reel Or TV Link");
+  const item = parseInstagram(input.value) || parseDrive(input.value);
+  if (!item) return toast("That Doesn't Look Like An Instagram or Google Drive Link");
   await saveFeedItem(item);
   input.value = "";
 });
@@ -487,7 +602,7 @@ $("#qr-input").addEventListener("change", async (e) => {
         toast(`No QR Code Found In ${f.name}`);
         continue;
       }
-      const item = parseInstagram(text);
+      const item = parseInstagram(text) || parseDrive(text);
       if (!item) {
         toast(`${f.name} Isn't An Instagram Post Link`);
         continue;
@@ -546,7 +661,7 @@ async function processShareInbox() {
 
     const raw = [payload.title, payload.text, payload.url].filter(Boolean).join("\n").trim();
     if (raw) {
-      const ig = parseInstagram(raw);
+      const ig = parseInstagram(raw) || parseDrive(raw);
       if (ig) {
         await saveFeedItem(ig, captionFrom(raw));
         setView("feed");

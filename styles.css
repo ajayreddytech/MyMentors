@@ -307,6 +307,36 @@ main { padding: 8px 20px calc(env(safe-area-inset-bottom) + 130px); }
   box-shadow: 0 18px 40px -20px var(--a1);
 }
 .note-card h3 { font-size: 18px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; min-width: 0; }
+
+/* Edit mode */
+.note-card.editing { cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+.note-card.editing:active { cursor: grabbing; }
+.note-card.selected { border-color: var(--a2); box-shadow: 0 0 0 1px var(--a2) inset; }
+.note-card.selected h3 { color: var(--a3); }
+.select-dot {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  margin-right: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--muted);
+  transition: background 0.2s, border-color 0.2s;
+}
+.note-card.selected .select-dot { background: var(--a2); border-color: var(--a2); }
+.sortable-ghost { opacity: 0.35; }
+.sortable-chosen { transform: scale(1.02); box-shadow: 0 18px 40px -16px var(--a2); }
+.edit-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom) + 96px);
+  transform: translateX(-50%);
+  z-index: 31;
+}
+.edit-bar .btn.danger { box-shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.6); background: var(--surface-strong); }
+.btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+.btn.danger:disabled { opacity: 0.45; cursor: default; }
+#edit-notes-btn.is-on { background: linear-gradient(120deg, var(--a2), var(--a3)); color: var(--on-accent); border-color: transparent; }
+#edit-notes-btn.is-on svg { stroke-width: 2.6; }
 .note-card .preview {
   color: var(--muted);
   font-size: 14px;
@@ -378,6 +408,9 @@ main { padding: 8px 20px calc(env(safe-area-inset-bottom) + 130px); }
 }
 /* Reels: Instagram's video box is about 420 x 500px; the frame stops where the footer begins */
 .embed.reel { aspect-ratio: 21 / 25; }
+/* Google Drive player: no Instagram crop, fills its own frame */
+.embed.drive { aspect-ratio: 16 / 9; }
+.embed.drive iframe { top: 0; height: 100%; }
 .embed iframe {
   position: absolute;
   left: 0;
@@ -508,11 +541,12 @@ dialog[open] { animation: fade-in 0.25s ease both; }
 }
 
 /* Reading themes: the book's paper and ink colours */
-.sheet[data-reading="paper"]    { --r-bg: #f6f0e0; --r-text: #2b2317; --r-line: rgba(43, 35, 23, 0.14); }
-.sheet[data-reading="sepia"]    { --r-bg: #efe2c6; --r-text: #4a3826; --r-line: rgba(74, 56, 38, 0.16); }
-.sheet[data-reading="forest"]   { --r-bg: #e6efe3; --r-text: #1f3327; --r-line: rgba(31, 51, 39, 0.14); }
 .sheet[data-reading="night"]    { --r-bg: #141226; --r-text: #e9e9f2; --r-line: rgba(255, 255, 255, 0.1); }
 .sheet[data-reading="midnight"] { --r-bg: #000000; --r-text: #c9d6e8; --r-line: rgba(201, 214, 232, 0.12); }
+.sheet[data-reading="espresso"] { --r-bg: #1f1611; --r-text: #e8d5bf; --r-line: rgba(232, 213, 191, 0.12); }
+.sheet[data-reading="forest"]   { --r-bg: #0f1d17; --r-text: #cfe0cf; --r-line: rgba(207, 224, 207, 0.12); }
+.sheet[data-reading="dusk"]     { --r-bg: #1d1530; --r-text: #e6dcc8; --r-line: rgba(230, 220, 200, 0.12); }
+.sheet[data-reading="navy"]     { --r-bg: #0b1a33; --r-text: #e8d29a; --r-line: rgba(232, 210, 154, 0.14); }
 .sheet-head .icon-btn {
   color: var(--r-text, var(--text));
   background: transparent;

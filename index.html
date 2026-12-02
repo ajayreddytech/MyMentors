@@ -79,11 +79,15 @@
             <label class="btn ghost" for="file-input"><span data-icon="upload"></span> Upload .txt</label>
             <input id="file-input" type="file" accept=".txt,text/plain" multiple hidden />
             <button id="new-note-btn" class="btn primary" type="button"><span data-icon="plus"></span> New Note</button>
+            <button id="edit-notes-btn" class="icon-btn" type="button" title="Edit Notes" aria-label="Edit Notes"><span data-icon="edit"></span></button>
           </div>
         </div>
         <input id="note-search" class="field search" type="search" placeholder="Search Your Notes…" />
         <div id="notes-list" class="notes-grid"></div>
         <div id="notes-empty" class="empty hidden"></div>
+        <div id="edit-bar" class="edit-bar hidden">
+          <button id="delete-selected" class="btn danger" type="button" disabled>Delete Selected (0)</button>
+        </div>
       </section>
 
       <!-- Feed -->
@@ -101,7 +105,7 @@
           </div>
         </div>
         <form id="add-link-form" class="add-link" autocomplete="off">
-          <input id="link-input" class="field" type="url" inputmode="url" placeholder="Paste an Instagram Post, Reel or TV Link…" required />
+          <input id="link-input" class="field" type="url" inputmode="url" placeholder="Paste an Instagram or Google Drive Link…" required />
           <button class="btn primary" type="submit"><span data-icon="plus"></span> Add</button>
         </form>
         <div id="feed-list" class="feed"></div>
@@ -134,11 +138,12 @@
             <div class="menu-sep"></div>
             <p class="menu-label">Reading Theme</p>
             <div class="theme-list">
-              <button type="button" data-reading-theme="paper"><i class="swatch" style="background:#f6f0e0"></i>Paper</button>
-              <button type="button" data-reading-theme="sepia"><i class="swatch" style="background:#efe2c6"></i>Sepia</button>
-              <button type="button" data-reading-theme="forest"><i class="swatch" style="background:#e6efe3"></i>Forest</button>
               <button type="button" data-reading-theme="night"><i class="swatch" style="background:#141226"></i>Night</button>
-              <button type="button" data-reading-theme="midnight"><i class="swatch" style="background:#000"></i>Midnight</button>
+              <button type="button" data-reading-theme="midnight"><i class="swatch" style="background:#000000"></i>Midnight</button>
+              <button type="button" data-reading-theme="espresso"><i class="swatch" style="background:#1f1611"></i>Espresso</button>
+              <button type="button" data-reading-theme="forest"><i class="swatch" style="background:#0f1d17"></i>Forest</button>
+              <button type="button" data-reading-theme="dusk"><i class="swatch" style="background:#1d1530"></i>Dusk</button>
+              <button type="button" data-reading-theme="navy"><i class="swatch" style="background:#0b1a33"></i>Navy Gold</button>
             </div>
           </div>
         </div>
@@ -168,6 +173,7 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
   <script type="module" src="/app.js"></script>
 </body>
