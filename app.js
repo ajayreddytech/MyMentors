@@ -810,8 +810,10 @@ function renderFeed() {
             </div>`;
       return `
       <article class="feed-card" style="animation-delay:${Math.min(i, 10) * 60}ms">
-        <button class="remove-btn" type="button" data-del-feed="${esc(f.id)}" aria-label="Remove From Feed">${icon("trash")}</button>
         ${media}
+        <div class="feed-foot">
+          <button class="remove-btn" type="button" data-del-feed="${esc(f.id)}" aria-label="Remove From Feed">${icon("trash")}</button>
+        </div>
       </article>`;
     })
     .join("");
