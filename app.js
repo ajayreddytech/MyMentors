@@ -803,20 +803,5 @@ document.addEventListener(
   true,
 );
 
-// Drive and Instagram players can't be paused from outside, so when a player frame takes focus
-// the other frames are reset to blank (which stops them). Tapping a stopped card loads it again.
-window.addEventListener("blur", () => {
-  setTimeout(() => {
-    const active = document.activeElement;
-    if (active?.tagName !== "IFRAME") return;
-    $$(".embed iframe").forEach((f) => {
-      if (f === active) {
-        if (f.getAttribute("src") === "/blank.html" && f.dataset.src) f.src = f.dataset.src;
-        return;
-      }
-      if (f.getAttribute("src") === "/blank.html") return;
-      f.dataset.src = f.getAttribute("src");
-      f.src = "/blank.html"; // same-origin black page, so stopped cards stay dark instead of white
-    });
-  }, 0);
-});
+// Drive and Instagram players run in separate frames that can't be paused from outside,
+// so they are left alone: every card stays playable. Uploaded videos are paused above.
