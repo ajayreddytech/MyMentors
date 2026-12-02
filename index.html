@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#050c1a" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="description" content="My Mentors — Your Mentor Notes and Saved Instagram Learnings in One Place." />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="My Mentors" />
+  <title>My Mentors</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icons/logo.png" type="image/png" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="bg" aria-hidden="true">
+    <span class="blob b1"></span>
+    <span class="blob b2"></span>
+    <span class="blob b3"></span>
+    <span class="bg-grid"></span>
+  </div>
+
+  <!-- Loading -->
+  <div id="loader" class="gate">
+    <div class="ring" aria-label="Loading"></div>
+  </div>
+
+  <!-- Sign In -->
+  <section id="signin-screen" class="gate hidden">
+    <div class="gate-card card">
+      <img class="logo-lg" src="/icons/logo.png" alt="" />
+      <h1 class="gate-title">My Mentors</h1>
+      <p class="muted">Your Mentor Notes and Saved Instagram Learnings, Synced to Every Device You Sign Into.</p>
+      <button id="google-btn" class="btn google-btn" type="button">
+        <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+        Continue With Google
+      </button>
+      <p id="auth-error" class="error hidden"></p>
+    </div>
+  </section>
+
+  <!-- Setup (shown until Firebase config is filled in) -->
+  <section id="setup-screen" class="gate hidden">
+    <div class="gate-card card setup">
+      <img class="logo-lg" src="/icons/logo.png" alt="" />
+      <h1 class="gate-title">Almost There</h1>
+      <p class="muted">Paste Your Firebase Web Config Into <code>firebase-config.js</code>, Then Reload.</p>
+    </div>
+  </section>
+
+  <!-- Main App -->
+  <div id="app" class="app hidden">
+    <header class="topbar">
+      <div class="brand">
+        <img class="brand-mark" src="/icons/logo.png" alt="" />
+        <h1>My Mentors</h1>
+      </div>
+      <div class="top-actions">
+        <button id="signout-btn" class="avatar" type="button" title="Sign Out" aria-label="Sign Out">
+          <img id="avatar" alt="" referrerpolicy="no-referrer" />
+          <span id="avatar-initial"></span>
+        </button>
+      </div>
+    </header>
+
+    <main>
+      <!-- Notes -->
+      <section id="view-notes" class="view is-active" aria-label="Mentor Notes">
+        <div class="view-head">
+          <div>
+            <p class="eyebrow">Your Library</p>
+            <h2 class="display">Mentor Notes</h2>
+          </div>
+          <div class="head-actions">
+            <label class="btn ghost" for="file-input"><span data-icon="upload"></span> Upload .txt</label>
+            <input id="file-input" type="file" accept=".txt,text/plain" multiple hidden />
+            <button id="new-note-btn" class="btn primary" type="button"><span data-icon="plus"></span> New Note</button>
+          </div>
+        </div>
+        <input id="note-search" class="field search" type="search" placeholder="Search Your Notes…" />
+        <div id="notes-list" class="notes-grid"></div>
+        <div id="notes-empty" class="empty hidden"></div>
+      </section>
+
+      <!-- Feed -->
+      <section id="view-feed" class="view" aria-label="Mentor Feed">
+        <div class="view-head">
+          <div>
+            <p class="eyebrow">Learnings From Instagram</p>
+            <h2 class="display">Mentor Feed</h2>
+          </div>
+          <div class="head-actions">
+            <label class="btn ghost" for="video-input"><span data-icon="upload"></span> Upload Video</label>
+            <input id="video-input" type="file" accept="video/*" multiple hidden />
+            <label class="btn ghost" for="qr-input"><span data-icon="plus"></span> Scan QR</label>
+            <input id="qr-input" type="file" accept="image/*" multiple hidden />
+          </div>
+        </div>
+        <form id="add-link-form" class="add-link" autocomplete="off">
+          <input id="link-input" class="field" type="url" inputmode="url" placeholder="Paste an Instagram Post, Reel or TV Link…" required />
+          <button class="btn primary" type="submit"><span data-icon="plus"></span> Add</button>
+        </form>
+        <div id="feed-list" class="feed"></div>
+        <div id="feed-empty" class="empty hidden"></div>
+      </section>
+    </main>
+
+    <nav class="dock" aria-label="Main Navigation">
+      <button class="dock-btn is-active" type="button" data-view="notes" aria-label="Notes">
+        <span data-icon="book"></span><span class="tip">Notes</span>
+      </button>
+      <button class="dock-btn" type="button" data-view="feed" aria-label="Feed">
+        <span data-icon="feed"></span><span class="tip">Feed</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Reader -->
+  <dialog id="reader" aria-labelledby="reader-title">
+    <div class="sheet" data-reading="night">
+      <div class="sheet-head">
+        <h3 id="reader-title"></h3>
+        <div class="menu-wrap">
+          <button class="icon-btn" type="button" id="reader-menu-btn" aria-haspopup="true" aria-expanded="false" aria-label="Reading Menu"><span data-icon="more"></span></button>
+          <div id="reader-menu" class="reader-menu hidden" role="menu">
+            <button type="button" role="menuitem" data-act="size-up">Increase Font</button>
+            <button type="button" role="menuitem" data-act="size-down">Decrease Font</button>
+            <button type="button" role="menuitem" data-act="edit">Edit</button>
+            <button type="button" role="menuitem" data-act="delete" class="danger">Delete</button>
+            <div class="menu-sep"></div>
+            <p class="menu-label">Reading Theme</p>
+            <div class="theme-list">
+              <button type="button" data-reading-theme="paper"><i class="swatch" style="background:#f6f0e0"></i>Paper</button>
+              <button type="button" data-reading-theme="sepia"><i class="swatch" style="background:#efe2c6"></i>Sepia</button>
+              <button type="button" data-reading-theme="forest"><i class="swatch" style="background:#e6efe3"></i>Forest</button>
+              <button type="button" data-reading-theme="night"><i class="swatch" style="background:#141226"></i>Night</button>
+              <button type="button" data-reading-theme="midnight"><i class="swatch" style="background:#000"></i>Midnight</button>
+            </div>
+          </div>
+        </div>
+        <button class="icon-btn" type="button" id="reader-close" aria-label="Close"><span data-icon="close"></span></button>
+      </div>
+      <article id="reader-body" class="sheet-body"></article>
+    </div>
+  </dialog>
+
+  <!-- Composer -->
+  <dialog id="composer" aria-labelledby="composer-heading">
+    <form id="compose-form" class="sheet compose" autocomplete="off">
+      <div class="sheet-head">
+        <h3 id="composer-heading">New Note</h3>
+        <button class="icon-btn" type="button" id="compose-cancel" aria-label="Close"><span data-icon="close"></span></button>
+      </div>
+      <div class="compose-body">
+        <input id="compose-title" class="field" type="text" placeholder="Title" maxlength="200" />
+        <textarea id="compose-content" class="field" placeholder="Write or Paste Your Notes Here…" required></textarea>
+        <div class="compose-actions">
+          <button class="btn ghost" type="button" id="compose-cancel-2">Cancel</button>
+          <button class="btn primary" type="submit">Save Note</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
