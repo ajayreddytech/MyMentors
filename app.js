@@ -282,26 +282,59 @@ async function saveNote({ id = null, title, content, html }) {
 /* ============ Pictures & Word Files ============ */
 const SAFE_IMG_SRC = /^data:image\/(jpeg|png|gif|webp);base64,[A-Za-z0-9+/=]+$/;
 
-// Keep only text, line breaks, block structure and safe embedded pictures
+// Keep only paragraphs, line breaks, text and safe embedded pictures. Each paragraph is its own block.
+const BLOCK_CONTAINERS = new Set(["DIV", "UL", "OL", "TABLE", "TBODY", "THEAD", "TR", "TD", "TH", "BLOCKQUOTE", "SECTION", "ARTICLE"]);
+const PARAGRAPHS = new Set(["P", "LI", "H1", "H2", "H3", "H4", "H5", "H6"]);
+
+function safeImg(n) {
+  const src = n.getAttribute("src") || "";
+  return SAFE_IMG_SRC.test(src) ? `<img src="${src}" alt="">` : "";
+}
+
+function inlineHtml(node) {
+  let s = "";
+  for (const n of node.childNodes) {
+    if (n.nodeType === Node.TEXT_NODE) s += esc(n.textContent);
+    else if (n.nodeName === "BR") s += "<br>";
+    else if (n.nodeName === "IMG") s += safeImg(n);
+    else s += inlineHtml(n);
+  }
+  return s;
+}
+
 function sanitizeNoteHtml(html) {
   const tpl = document.createElement("template");
   tpl.innerHTML = html;
   const out = [];
+  let buf = "";
+  const flush = () => {
+    if (buf.trim()) out.push(`<p>${buf}</p>`);
+    buf = "";
+  };
   const walk = (node) => {
     for (const n of node.childNodes) {
-      if (n.nodeType === Node.TEXT_NODE) out.push(esc(n.textContent));
-      else if (n.nodeName === "BR") out.push("<br>");
-      else if (n.nodeName === "IMG") {
-        const src = n.getAttribute("src") || "";
-        if (SAFE_IMG_SRC.test(src)) out.push(`<img src="${src}" alt="">`);
-      } else if (["DIV", "P", "LI", "H1", "H2", "H3", "H4"].includes(n.nodeName)) {
-        if (out.length && !out[out.length - 1].endsWith("<br>")) out.push("<br>");
+      if (n.nodeType === Node.TEXT_NODE) buf += esc(n.textContent);
+      else if (n.nodeName === "BR") buf += "<br>";
+      else if (n.nodeName === "IMG") buf += safeImg(n);
+      else if (PARAGRAPHS.has(n.nodeName)) {
+        flush();
+        out.push(`<p>${inlineHtml(n) || "<br>"}</p>`);
+      } else if (BLOCK_CONTAINERS.has(n.nodeName)) {
+        flush();
         walk(n);
+        flush();
       } else walk(n);
     }
   };
   walk(tpl.content);
-  return out.join("").replace(/(<br>\s*){3,}/g, "<br><br>").replace(/(<br>)+$/, "");
+  flush();
+  return out.join("");
+}
+
+// Plain text version of a stored note body (paragraphs separated by a blank line)
+function htmlToText(html) {
+  const text = html.replace(/<\/p>/gi, "\n\n").replace(/<br>/gi, "\n");
+  return new DOMParser().parseFromString(text, "text/html").body.textContent.replace(/\n{3,}/g, "\n\n").trim();
 }
 
 // Shrink a picture to fit comfortably inside one note (about 900 px, JPEG)
@@ -333,14 +366,11 @@ async function importDocx(blob, name) {
     },
   );
   const html = sanitizeNoteHtml(rawHtml);
-  const hasPictures = html.includes("<img ");
-  const plain = rawHtml.replace(/<\/(p|h[1-6]|li)>/gi, "\n").replace(/<br\s*\/?>/gi, "\n");
-  const content = new DOMParser().parseFromString(plain, "text/html").body.textContent.trim();
-  const htmlToStore = hasPictures ? html : null;
-  if (bytesOf(content) + bytesOf(htmlToStore || "") > MAX_NOTE_BYTES) {
+  const content = htmlToText(html);
+  if (bytesOf(content) + bytesOf(html) > MAX_NOTE_BYTES) {
     return toast(`"${title}" Is Too Large To Store. Try Fewer Pictures.`);
   }
-  await saveNote({ title, content, html: htmlToStore });
+  await saveNote({ title, content, html });
   toast(`Saved "${title}"`);
 }
 
@@ -572,8 +602,10 @@ async function finishReaderEdit() {
   readerTitle.textContent = title;
   setReaderEditLabel("Edit");
   if (!currentNote) return;
-  const html = readerBody.querySelector("img") ? sanitizeNoteHtml(readerBody.innerHTML) : null;
-  if (text === (currentNote.content || "") && title === currentNote.title && html === (currentNote.html || null)) return;
+  const html = sanitizeNoteHtml(readerBody.innerHTML);
+  const sameText = text === (currentNote.content || "");
+  const sameHtml = currentNote.html ? html === currentNote.html : !readerBody.querySelector("img");
+  if (sameText && title === currentNote.title && sameHtml) return;
   if (bytesOf(text) + bytesOf(html || "") > MAX_NOTE_BYTES) return toast("Too Large. Use Fewer or Smaller Pictures.");
   try {
     await saveNote({ id: currentNote.id, title, content: text, html });
@@ -837,6 +869,31 @@ $("#feed-list").addEventListener("click", async (e) => {
   await deleteDoc(doc(db, "users", user.uid, "feed", btn.dataset.delFeed));
   if (item?.storagePath) await deleteObject(ref(storage, item.storagePath)).catch(() => {});
   toast("Removed From Feed");
+});
+
+/* Localhost-only: remove all Drive and uploaded videos from the feed, so they can be re-added cleanly */
+const clearVideosBtn = $("#clear-videos-btn");
+if (["localhost", "127.0.0.1"].includes(location.hostname)) clearVideosBtn.style.display = "";
+clearVideosBtn.addEventListener("click", async () => {
+  const videos = feed.filter((f) => f.kind === "drive" || f.kind === "video");
+  if (!videos.length) return toast("No Videos To Clear");
+  if (!confirm(`Delete ${videos.length} Video(s) From Your Feed? This Cannot Be Undone.`)) return;
+  clearVideosBtn.disabled = true;
+  try {
+    for (let i = 0; i < videos.length; i += 400) {
+      const batch = writeBatch(db);
+      videos.slice(i, i + 400).forEach((v) => batch.delete(doc(db, "users", user.uid, "feed", v.id)));
+      await batch.commit();
+    }
+    for (const v of videos) {
+      if (v.storagePath) await deleteObject(ref(storage, v.storagePath)).catch(() => {});
+    }
+    toast(`Deleted ${videos.length} Video(s)`);
+  } catch (err) {
+    toast(`Couldn't Clear Videos: ${err.message}`);
+  } finally {
+    clearVideosBtn.disabled = false;
+  }
 });
 
 /* ============ Navigation (Dock) ============ */

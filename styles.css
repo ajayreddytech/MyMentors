@@ -563,6 +563,7 @@ dialog[open] { animation: fade-in 0.25s ease both; }
   padding: 2px 8px;
   margin-left: -8px;
 }
+.sheet-body p { margin: 0 0 0.9em; }
 .sheet-body img {
   display: block;
   max-width: 100%;
