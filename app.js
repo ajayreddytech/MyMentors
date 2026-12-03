@@ -395,13 +395,52 @@ function safeImg(n) {
   return SAFE_IMG_SRC.test(src) ? `<img src="${src}" alt="">` : "";
 }
 
-function inlineHtml(node) {
+/* Links: web addresses in text become tappable; links added with "Add Link" are kept. Only http/https are allowed. */
+const URL_RE = /(https?:\/\/[^\s<>"]+|www\.[^\s<>"]+)/gi;
+const hrefOf = (url) => (/^www\./i.test(url) ? `https://${url}` : url);
+
+const LINK_ICON = '<svg class="link-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"/></svg>';
+const siteName = (url) => {
+  try {
+    return new URL(hrefOf(url)).hostname.replace(/^www\./i, "");
+  } catch {
+    return url;
+  }
+};
+// A detected address shows as its site name; the full address is kept in data-url and the tooltip
+const autoLink = (url) =>
+  `<a class="link" href="${esc(hrefOf(url))}" target="_blank" rel="noopener noreferrer" title="${esc(url)}" data-url="${esc(url)}">${esc(siteName(url))}${LINK_ICON}</a>`;
+
+function linkifyText(raw) {
+  return String(raw)
+    .split(URL_RE)
+    .map((part, i) => {
+      if (i % 2 === 0) return esc(part); // plain text
+      const tail = part.match(/[.,;:!?)\]]+$/)?.[0] || "";
+      const url = part.slice(0, part.length - tail.length);
+      return autoLink(url) + esc(tail);
+    })
+    .join("");
+}
+
+function linkNode(n) {
+  if (n.hasAttribute("data-url")) {
+    const url = n.getAttribute("data-url") || "";
+    return /^(https?:\/\/|www\.)\S+$/i.test(url) ? autoLink(url) : inlineHtml(n, true);
+  }
+  const href = (n.getAttribute("href") || "").trim();
+  if (!/^https?:\/\//i.test(href)) return inlineHtml(n, true); // unsafe link: keep the text only
+  return `<a class="link" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${inlineHtml(n, true)}${LINK_ICON}</a>`;
+}
+
+function inlineHtml(node, inLink = false) {
   let s = "";
   for (const n of node.childNodes) {
-    if (n.nodeType === Node.TEXT_NODE) s += esc(n.textContent);
+    if (n.nodeType === Node.TEXT_NODE) s += inLink ? esc(n.textContent) : linkifyText(n.textContent);
     else if (n.nodeName === "BR") s += "<br>";
     else if (n.nodeName === "IMG") s += safeImg(n);
-    else s += inlineHtml(n);
+    else if (n.nodeName === "A") s += linkNode(n);
+    else s += inlineHtml(n, inLink);
   }
   return s;
 }
@@ -417,9 +456,10 @@ function sanitizeNoteHtml(html) {
   };
   const walk = (node) => {
     for (const n of node.childNodes) {
-      if (n.nodeType === Node.TEXT_NODE) buf += esc(n.textContent);
+      if (n.nodeType === Node.TEXT_NODE) buf += linkifyText(n.textContent);
       else if (n.nodeName === "BR") buf += "<br>";
       else if (n.nodeName === "IMG") buf += safeImg(n);
+      else if (n.nodeName === "A") buf += linkNode(n);
       else if (PARAGRAPHS.has(n.nodeName)) {
         flush();
         out.push(`<p>${inlineHtml(n) || "<br>"}</p>`);
@@ -440,7 +480,7 @@ function textToParagraphs(text) {
   return text
     .split(/\n{2,}/)
     .filter((p) => p.trim())
-    .map((p) => `<p>${esc(p.trim()).replace(/\n/g, "<br>")}</p>`)
+    .map((p) => `<p>${linkifyText(p.trim()).replace(/\n/g, "<br>")}</p>`)
     .join("");
 }
 
@@ -765,7 +805,6 @@ function startReaderEdit() {
 async function finishReaderEdit() {
   if (!readerEditing) return;
   readerEditing = false;
-  const text = readerBody.innerText.replace(/\n$/, "");
   const title = readerTitle.innerText.replace(/\s+/g, " ").trim() || "Untitled Note";
   readerBody.contentEditable = "false";
   readerBody.classList.remove("is-editing");
@@ -774,9 +813,13 @@ async function finishReaderEdit() {
   readerTitle.textContent = title;
   setReaderEditLabel("Edit");
   if (!currentNote) return;
+  // Read the full addresses back out of the short link labels, so the saved text keeps them
+  readerBody.querySelectorAll("a[data-url]").forEach((a) => a.replaceWith(document.createTextNode(a.dataset.url)));
+  const text = readerBody.innerText.replace(/\n$/, "");
   const html = sanitizeNoteHtml(readerBody.innerHTML);
+  readerBody.innerHTML = html; // show the saved version (short link labels again)
   const sameText = text === (currentNote.content || "");
-  const sameHtml = currentNote.html ? html === currentNote.html : !readerBody.querySelector("img");
+  const sameHtml = currentNote.html ? html === sanitizeNoteHtml(currentNote.html) : !readerBody.querySelector("img, a");
   if (sameText && title === currentNote.title && sameHtml) return;
   if (bytesOf(text) + bytesOf(html || "") > MAX_NOTE_BYTES) return toast("Too Large. Use Fewer or Smaller Pictures.");
   try {
@@ -795,6 +838,7 @@ readerTitle.addEventListener("click", () => {
 // Tapping or clicking the text starts editing, with the cursor where you tapped
 readerBody.addEventListener("click", (e) => {
   if (readerEditing) return;
+  if (e.target.closest("a")) return; // a tapped link opens; it doesn't start editing
   startReaderEdit();
   const range = document.caretRangeFromPoint?.(e.clientX, e.clientY);
   if (range) {
@@ -842,6 +886,39 @@ readerMenu.addEventListener("click", async (e) => {
       }
       $("#reader-pin").textContent = pinned ? "Unpin From Reading Now" : "Pin To Reading Now";
       toast(pinned ? "Pinned To Reading Now" : "Moved To All Notes");
+      break;
+    }
+    case "link": {
+      setReaderMenu(false);
+      if (!currentNote) break;
+      if (!readerEditing) startReaderEdit();
+      // Remember where the cursor was, since the prompts take focus away from the text
+      const sel = window.getSelection();
+      const caret = sel.rangeCount && readerBody.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
+      const address = prompt("Web address (for example https://example.com):", "https://");
+      if (address === null) break;
+      const url = address.trim();
+      if (!/^(https?:\/\/|www\.)\S+$/i.test(url)) {
+        toast("Please Enter a Web Address Starting With https://");
+        break;
+      }
+      const label = (prompt("Text to show (leave blank to show the address):", "") ?? "").trim();
+      const a = document.createElement("a");
+      a.href = hrefOf(url);
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = label || url;
+      if (caret) {
+        caret.deleteContents();
+        caret.insertNode(a);
+        caret.setStartAfter(a);
+        caret.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(caret);
+      } else {
+        readerBody.appendChild(a);
+      }
+      toast("Link Added. Tap Save When Done.");
       break;
     }
     case "picture":

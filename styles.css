@@ -616,6 +616,37 @@ dialog[open] { animation: fade-in 0.25s ease both; }
   margin-left: -8px;
 }
 .sheet-body p { margin: 0 0 0.9em; }
+/* Links: a small gold pill with the site name and an external-link mark */
+.sheet-body a.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  margin: 0 2px;
+  padding: 1px 10px 1px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(201, 168, 92, 0.14);
+  color: var(--a3);
+  font-size: 0.92em;
+  font-weight: 600;
+  line-height: 1.5;
+  text-decoration: none;
+  vertical-align: baseline;
+  overflow-wrap: anywhere;
+  transition: background 0.2s;
+}
+.sheet-body a.link:hover, .sheet-body a.link:focus-visible { background: rgba(201, 168, 92, 0.26); }
+.sheet-body a.link .link-icon {
+  width: 0.85em;
+  height: 0.85em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .sheet-body img {
   display: block;
   max-width: 100%;
