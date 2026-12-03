@@ -49,6 +49,7 @@ const ICONS = {
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
+  chevron: '<path d="M9 6l6 6-6 6"/>',
   more: '<circle cx="5" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.8" fill="currentColor" stroke="none"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
 };
@@ -282,6 +283,7 @@ function startListeners(uid) {
     collection(db, "users", uid, "notes"),
     (snap) => {
       notes = snap.docs.map((d) => ({ id: d.id, ...d.data(opts) }));
+      $("#notes-count").textContent = sortedNotes().length; // updates even in reorder mode
       if (!editMode) renderNotes();
       if (accountDialog.open) renderAccount();
     },
@@ -307,7 +309,7 @@ function sortedNotes() {
 }
 
 /* ============ Search ============
-   Case, punctuation and symbols are ignored. Words match whole words only ("cat" will not match "category").
+   Case, punctuation and symbols are ignored ("don't" = "dont"). Words match whole words only.
    Text in "double quotes" must appear as that exact phrase. Several words or phrases must all be present. */
 const normText = (s) =>
   ` ${String(s).toLowerCase().replace(/['’`]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
@@ -323,21 +325,65 @@ function parseSearch(raw) {
   return { phrases, terms };
 }
 
-function noteMatches(note, { phrases, terms }) {
-  if (!phrases.length && !terms.length) return true;
-  const haystack = normText(`${note.title || ""} ${note.content || ""}`);
-  return (
-    phrases.every((p) => haystack.includes(` ${p} `)) &&
-    terms.every((t) => haystack.includes(` ${t} `))
-  );
+// Words with their positions in the text ("don't" is one word, as in search)
+function tokenize(text) {
+  const out = [];
+  const re = /[\p{L}\p{N}]+(?:['’`][\p{L}\p{N}]+)*/gu;
+  let m;
+  while ((m = re.exec(String(text)))) {
+    out.push({ w: m[0].replace(/['’`]/g, "").toLowerCase(), s: m.index, e: m.index + m[0].length });
+  }
+  return out;
+}
+
+const hasPhrase = (tokens, words) => {
+  for (let i = 0; i + words.length <= tokens.length; i++) {
+    if (words.every((w, j) => tokens[i + j].w === w)) return true;
+  }
+  return false;
+};
+
+// Every place the search matches, as character ranges (overlaps merged), in reading order
+function hitRanges(tokens, { phrases, terms }) {
+  const raw = [];
+  for (const t of terms) for (const tk of tokens) if (tk.w === t) raw.push([tk.s, tk.e]);
+  for (const p of phrases) {
+    const words = p.split(" ");
+    for (let i = 0; i + words.length <= tokens.length; i++) {
+      if (words.every((w, j) => tokens[i + j].w === w)) raw.push([tokens[i].s, tokens[i + words.length - 1].e]);
+    }
+  }
+  raw.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  const merged = [];
+  for (const [s, e] of raw) {
+    const last = merged[merged.length - 1];
+    if (last && s < last.e) last.e = Math.max(last.e, e);
+    else merged.push({ s, e });
+  }
+  return merged;
+}
+
+// A note matches when every word and every phrase appears somewhere in its title or text
+function noteMatches(note, parsed) {
+  if (!parsed.phrases.length && !parsed.terms.length) return true;
+  const tokens = tokenize(`${note.title || ""}\n${note.content || ""}`);
+  return parsed.terms.every((t) => tokens.some((tk) => tk.w === t)) && parsed.phrases.every((p) => hasPhrase(tokens, p.split(" ")));
 }
 
 // Pinned notes are "Reading Now"; everything else is "All Notes". New notes are pinned.
 const isPinned = (n) => n.pinned === true;
 
+// Soft pastel colours, picked at random but fixed per note (same colour every time it's opened)
+const PASTELS = ["#f6b6c8", "#a8d8ff", "#b7e4c7", "#ffd9a0", "#d4bfff", "#fff0a0", "#9ff0e4"];
+function pastelFor(id) {
+  let h = 0;
+  for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return PASTELS[h % PASTELS.length];
+}
+
 function noteCard(n, i) {
   return `
-      <article class="card note-card" tabindex="0" role="button" data-id="${esc(n.id)}" style="animation-delay:${Math.min(i, 12) * 30}ms">
+      <article class="card note-card" tabindex="0" role="button" data-id="${esc(n.id)}" style="--tint:${pastelFor(n.id)};animation-delay:${Math.min(i, 12) * 30}ms">
         <h3>${esc(n.title)}</h3>
       </article>`;
 }
@@ -346,10 +392,75 @@ function noteSection(heading, key, items) {
   return `<section class="note-section"><h3 class="section-label">${heading}</h3><div class="notes-grid" data-section="${key}">${items.map(noteCard).join("")}</div></section>`;
 }
 
+// Text with each matched range wrapped in a highlight
+function markRanges(text, ranges) {
+  let html = "";
+  let pos = 0;
+  for (const h of ranges) {
+    html += esc(text.slice(pos, h.s)) + `<mark class="hit">${esc(text.slice(h.s, h.e))}</mark>`;
+    pos = h.e;
+  }
+  return html + esc(text.slice(pos));
+}
+
+// One matching passage from a note: about 70 characters either side, with every match in it highlighted
+function snippetHtml(id, text, ranges, r, k) {
+  const PAD = 70;
+  let from = Math.max(0, r.s - PAD);
+  let to = Math.min(text.length, r.e + PAD);
+  if (from > 0) {
+    const sp = text.indexOf(" ", from);
+    if (sp !== -1 && sp < r.s) from = sp + 1;
+  }
+  if (to < text.length) {
+    const sp = text.lastIndexOf(" ", to);
+    if (sp > r.e) to = sp;
+  }
+  let html = "";
+  let pos = from;
+  for (const h of ranges) {
+    if (h.e <= from || h.s >= to) continue;
+    const s = Math.max(h.s, from);
+    const e = Math.min(h.e, to);
+    html += esc(text.slice(pos, s)) + `<mark class="hit${h === r ? " current" : ""}">${esc(text.slice(s, e))}</mark>`;
+    pos = e;
+  }
+  html += esc(text.slice(pos, to));
+  return `<button type="button" class="snippet" data-id="${esc(id)}" data-hit="${k}">${from > 0 ? "…" : ""}${html.replace(/\s+/g, " ")}${to < text.length ? "…" : ""}</button>`;
+}
+
+function renderResults(parsed) {
+  let hits = 0;
+  const cards = [];
+  for (const n of sortedNotes()) {
+    if (!noteMatches(n, parsed)) continue;
+    const text = n.content || "";
+    const titleRanges = hitRanges(tokenize(n.title || ""), parsed);
+    const contentRanges = hitRanges(tokenize(text), parsed);
+    hits += titleRanges.length + contentRanges.length;
+    const snippets = contentRanges.map((r, k) => snippetHtml(n.id, text, contentRanges, r, k)).join("");
+    cards.push(`
+      <article class="card note-card result-card" tabindex="0" role="button" data-id="${esc(n.id)}" style="--tint:${pastelFor(n.id)}">
+        <h3>${markRanges(n.title || "", titleRanges)}</h3>
+        ${snippets ? `<div class="snippets">${snippets}</div>` : ""}
+      </article>`);
+  }
+  const noteCount = cards.length;
+  $("#notes-list").innerHTML = noteCount
+    ? `<p class="result-count">${hits} ${hits === 1 ? "match" : "matches"} in ${noteCount} ${noteCount === 1 ? "note" : "notes"}</p>${cards.join("")}`
+    : "";
+  bindSortables();
+  const empty = $("#notes-empty");
+  empty.classList.toggle("hidden", noteCount > 0);
+  empty.textContent = "No Notes Match Your Search.";
+}
+
 function renderNotes() {
   const parsed = parseSearch($("#note-search").value);
-  const source = editMode ? workingNotes : sortedNotes();
-  const list = source.filter((n) => noteMatches(n, parsed));
+  $("#notes-count").textContent = sortedNotes().length;
+  if (!editMode && (parsed.phrases.length || parsed.terms.length)) return renderResults(parsed);
+
+  const list = editMode ? workingNotes : sortedNotes();
   if (editMode) {
     // Reorder mode: one flat list, so a note can be dragged anywhere
     $("#notes-list").innerHTML = `<div class="notes-grid reorder-grid">${list.map(noteCard).join("")}</div>`;
@@ -724,15 +835,111 @@ notesList.addEventListener("click", (e) => {
     return;
   }
   if (editMode) return;
+  const snip = e.target.closest(".snippet");
   const card = e.target.closest(".note-card");
-  if (card) openReader(card.dataset.id);
+  if (!snip && !card) return;
+  const parsed = parseSearch($("#note-search").value);
+  const searching = parsed.phrases.length > 0 || parsed.terms.length > 0;
+  if (snip) return openReader(snip.dataset.id, { parsed, hit: Number(snip.dataset.hit) });
+  openReader(card.dataset.id, { parsed: searching ? parsed : null, hit: 0 });
 });
 notesList.addEventListener("keydown", (e) => {
   if (!editMode && e.key === "Enter" && e.target.classList?.contains("note-card")) openReader(e.target.dataset.id);
 });
 
+/* Search matches inside the open note: every match is highlighted, and the counter moves between them */
+let hitCount = 0;
+let hitIndex = 0;
+
+// The note's text as the search sees it, with the position of each piece on the page
+function searchableText(root) {
+  let text = "";
+  const segs = [];
+  const gap = () => {
+    if (text && !/\s$/.test(text)) text += " ";
+  };
+  const walk = (node) => {
+    for (const n of node.childNodes) {
+      if (n.nodeType === Node.TEXT_NODE) {
+        if (!n.textContent) continue;
+        segs.push({ start: text.length, end: text.length + n.textContent.length, node: n });
+        text += n.textContent;
+      } else if (n.nodeName === "BR") {
+        gap();
+      } else if (n.nodeName === "IMG") {
+        continue;
+      } else if (n.nodeName === "A" && n.dataset.url) {
+        // A link's address is searchable, but it's shown as a short label, so it isn't highlighted
+        segs.push({ start: text.length, end: text.length + n.dataset.url.length, node: null, el: n });
+        text += n.dataset.url;
+      } else if (PARAGRAPHS.has(n.nodeName)) {
+        gap();
+        walk(n);
+        gap();
+      } else {
+        walk(n);
+      }
+    }
+  };
+  walk(root);
+  return { text, segs };
+}
+
+function setHit(k) {
+  hitIndex = k;
+  $$("#reader-body mark.hit, #reader-body .hit-link").forEach((m) => m.classList.toggle("current", Number(m.dataset.hit) === k));
+  $("#hit-count").textContent = `${k + 1} of ${hitCount}`;
+  $("#reader-body mark.hit.current")?.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+function highlightMatches(parsed, startAt = 0) {
+  const body = $("#reader-body");
+  const bar = $("#hit-bar");
+  const { text, segs } = searchableText(body);
+  const ranges = hitRanges(tokenize(text), parsed);
+  hitCount = ranges.length;
+  if (!ranges.length) {
+    bar.classList.add("hidden");
+    return;
+  }
+  for (const seg of segs) {
+    if (!seg.node) {
+      // A match inside a link's address: outline the link pill instead of marking text
+      const hit = ranges.findIndex((r) => r.e > seg.start && r.s < seg.end);
+      if (hit !== -1 && seg.el) {
+        seg.el.classList.add("hit-link");
+        seg.el.dataset.hit = String(hit);
+      }
+      continue;
+    }
+    const str = seg.node.textContent;
+    const pieces = [];
+    let pos = seg.start;
+    ranges.forEach((r, k) => {
+      if (r.e <= seg.start || r.s >= seg.end) return;
+      const s = Math.max(r.s, seg.start);
+      const e = Math.min(r.e, seg.end);
+      if (s > pos) pieces.push(document.createTextNode(str.slice(pos - seg.start, s - seg.start)));
+      const mark = document.createElement("mark");
+      mark.className = "hit";
+      mark.dataset.hit = String(k);
+      mark.textContent = str.slice(s - seg.start, e - seg.start);
+      pieces.push(mark);
+      pos = e;
+    });
+    if (!pieces.length) continue;
+    if (pos < seg.end) pieces.push(document.createTextNode(str.slice(pos - seg.start)));
+    seg.node.replaceWith(...pieces);
+  }
+  bar.classList.remove("hidden");
+  setHit(Math.min(startAt, hitCount - 1));
+}
+
+$("#hit-prev").addEventListener("click", () => hitCount && setHit((hitIndex - 1 + hitCount) % hitCount));
+$("#hit-next").addEventListener("click", () => hitCount && setHit((hitIndex + 1) % hitCount));
+
 /* Reader */
-function openReader(id) {
+function openReader(id, opts = {}) {
   currentNote = notes.find((n) => n.id === id);
   if (!currentNote) return;
   $("#reader-pin").textContent = isPinned(currentNote) ? "Unpin From Reading Now" : "Pin To Reading Now";
@@ -751,13 +958,15 @@ function openReader(id) {
   applyReadingTheme(readingTheme);
   setReaderMenu(false);
   $("#reader").showModal();
+  if (opts.parsed) highlightMatches(opts.parsed, opts.hit ?? 0);
+  else $("#hit-bar").classList.add("hidden");
 }
 function applyReaderSize() {
   document.documentElement.style.setProperty("--reader-size", `${readerSize}px`);
   localStorage.setItem("mm-reader-size", String(readerSize));
 }
 /* Reading menu: font size, edit, delete and reading theme in one popover */
-const READING_THEMES = ["night", "midnight", "espresso", "forest", "dusk", "navy"];
+const READING_THEMES = ["night", "midnight", "espresso", "forest", "dusk", "navy", "ink", "sage", "plum", "ocean", "cocoa", "indigo"];
 let readingTheme = READING_THEMES.includes(localStorage.getItem("mm-reading-theme"))
   ? localStorage.getItem("mm-reading-theme")
   : "night";

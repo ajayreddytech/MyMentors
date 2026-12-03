@@ -292,21 +292,58 @@ main { padding: 8px 20px calc(env(safe-area-inset-bottom) + 130px); }
   gap: 10px;
   width: 100%;
 }
+/* Note card: gold badge, serif title (up to two lines), gold edge and a quiet arrow */
 .note-card {
-  padding: 18px 24px;
-  cursor: pointer;
-  display: flex;
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
+  gap: 16px;
   width: 100%;
-  min-height: 0;
+  min-height: 80px;
+  padding: 16px 20px 16px 24px;
+  overflow: hidden;
+  cursor: pointer;
   transition: transform 0.25s, border-color 0.25s, box-shadow 0.25s;
+}
+/* Each card is tinted with its own pastel colour (--tint, set per note) */
+.note-card {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--tint) 24%, transparent), color-mix(in srgb, var(--tint) 7%, transparent)), rgba(255, 255, 255, 0.03);
+  border-color: color-mix(in srgb, var(--tint) 38%, transparent);
+  grid-template-columns: minmax(0, 1fr);
+}
+.note-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 18%;
+  bottom: 18%;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--tint);
+  box-shadow: 0 0 14px -2px var(--tint);
 }
 .note-card:hover, .note-card:focus-visible {
   transform: translateY(-4px);
   border-color: color-mix(in srgb, var(--a1) 55%, transparent);
   box-shadow: 0 18px 40px -20px var(--a1);
 }
-.note-card h3 { font-size: 18px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; min-width: 0; }
+.note-card h3 {
+  margin: 0;
+  font-family: "Fraunces", Georgia, "Iowan Old Style", serif;
+  font-size: 18px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: -0.005em;
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  text-wrap: balance;
+}
 
 /* Edit mode */
 .note-card.editing { cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
@@ -343,6 +380,64 @@ main { padding: 8px 20px calc(env(safe-area-inset-bottom) + 130px); }
 }
 .note-card { -webkit-touch-callout: none; user-select: none; }
 .delete-btn { color: #ff8a80; border-color: rgba(255, 138, 128, 0.35); }
+/* Total notes count, styled like the New Note button */
+.count-pill { pointer-events: none; min-width: 44px; font-variant-numeric: tabular-nums; }
+
+/* Search results */
+.result-count { margin: 0 0 14px 4px; color: var(--muted); font-size: 13px; letter-spacing: 0.04em; }
+.result-card { cursor: pointer; }
+.result-card h3 { display: block; -webkit-line-clamp: unset; }
+.snippets { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.snippet {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.snippet:hover, .snippet:focus-visible { background: rgba(0, 0, 0, 0.34); outline: none; }
+mark.hit {
+  background: rgba(201, 168, 92, 0.42);
+  color: inherit;
+  border-radius: 4px;
+  padding: 0 2px;
+}
+mark.hit.current { background: var(--a2); color: var(--on-accent); box-shadow: 0 0 0 3px rgba(201, 168, 92, 0.25); }
+
+/* Match counter inside the open note */
+.hit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--r-line, var(--border));
+  color: var(--r-text, var(--text));
+  font-size: 14px;
+}
+.hit-bar button {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--r-line, var(--border));
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+#hit-count { min-width: 96px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sheet-body mark.hit { background: rgba(201, 168, 92, 0.4); color: inherit; }
+.sheet-body a.hit-link.current { box-shadow: 0 0 0 3px rgba(201, 168, 92, 0.5); background: var(--a2); color: var(--on-accent); }
+
 /* Long-press dropdown, shown beside the note */
 .note-menu {
   position: fixed;
@@ -609,6 +704,13 @@ dialog[open] { animation: fade-in 0.25s ease both; }
 .sheet[data-reading="forest"]   { --r-bg: #0f1d17; --r-text: #cfe0cf; --r-line: rgba(207, 224, 207, 0.12); }
 .sheet[data-reading="dusk"]     { --r-bg: #1d1530; --r-text: #e6dcc8; --r-line: rgba(230, 220, 200, 0.12); }
 .sheet[data-reading="navy"]     { --r-bg: #0b1a33; --r-text: #e8d29a; --r-line: rgba(232, 210, 154, 0.14); }
+/* Softer dark themes: never pure black or pure white, so reading stays comfortable */
+.sheet[data-reading="ink"]      { --r-bg: #14171c; --r-text: #d7dce3; --r-line: rgba(215, 220, 227, 0.12); }
+.sheet[data-reading="sage"]     { --r-bg: #1a2822; --r-text: #dfe9dc; --r-line: rgba(223, 233, 220, 0.12); }
+.sheet[data-reading="plum"]     { --r-bg: #241a2b; --r-text: #eadcf0; --r-line: rgba(234, 220, 240, 0.12); }
+.sheet[data-reading="ocean"]    { --r-bg: #0d2029; --r-text: #cfe7ef; --r-line: rgba(207, 231, 239, 0.12); }
+.sheet[data-reading="cocoa"]    { --r-bg: #2a2019; --r-text: #eadbc8; --r-line: rgba(234, 219, 200, 0.12); }
+.sheet[data-reading="indigo"]   { --r-bg: #1b1d38; --r-text: #e1e4fb; --r-line: rgba(225, 228, 251, 0.12); }
 .sheet-head h3.is-editing {
   outline: none;
   caret-color: var(--a2);
@@ -751,8 +853,8 @@ dialog[open] { animation: fade-in 0.25s ease both; }
   .brand h1 { font-size: 17px; }
   .view-head { margin: 10px 0 18px; }
   .notes-grid { grid-template-columns: 1fr; gap: 8px; }
-  .note-card { padding: 16px 18px; }
-  .note-card h3 { font-size: 16px; }
+  .note-card { padding: 14px 16px 14px 20px; min-height: 72px; }
+  .note-card h3 { font-size: 16.5px; }
   .head-actions .btn { padding: 10px 14px; font-size: 13px; }
   .add-link { flex-wrap: wrap; }
   .add-link .btn { width: 100%; }
