@@ -1207,31 +1207,6 @@ $("#bulk-add").addEventListener("click", async () => {
   toast(`Added ${all.length} Link(s) To Your Feed`);
 });
 
-/* Localhost-only: remove all Drive and uploaded videos from the feed, so they can be re-added cleanly */
-const clearVideosBtn = $("#clear-videos-btn");
-if (["localhost", "127.0.0.1"].includes(location.hostname)) clearVideosBtn.style.display = "";
-clearVideosBtn.addEventListener("click", async () => {
-  const videos = feed.filter((f) => f.kind === "drive" || f.kind === "video");
-  if (!videos.length) return toast("No Videos To Clear");
-  if (!confirm(`Delete ${videos.length} Video(s) From Your Feed? This Cannot Be Undone.`)) return;
-  clearVideosBtn.disabled = true;
-  try {
-    for (let i = 0; i < videos.length; i += 400) {
-      const batch = writeBatch(db);
-      videos.slice(i, i + 400).forEach((v) => batch.delete(doc(db, "users", user.uid, "feed", v.id)));
-      await batch.commit();
-    }
-    for (const v of videos) {
-      if (v.storagePath) await deleteObject(ref(storage, v.storagePath)).catch(() => {});
-    }
-    toast(`Deleted ${videos.length} Video(s)`);
-  } catch (err) {
-    toast(`Couldn't Clear Videos: ${err.message}`);
-  } finally {
-    clearVideosBtn.disabled = false;
-  }
-});
-
 /* ============ Navigation (Dock) ============ */
 function setView(name) {
   $$(".view").forEach((v) => v.classList.toggle("is-active", v.id === `view-${name}`));

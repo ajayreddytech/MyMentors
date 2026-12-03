@@ -288,6 +288,7 @@ main { padding: 8px 20px calc(env(safe-area-inset-bottom) + 130px); }
   margin: 18px 0 22px;
 }
 .view-head > div:first-child { min-width: 0; }
+.view-head .display { white-space: nowrap; }
 .head-actions { display: flex; gap: 10px; flex-wrap: nowrap; align-items: center; flex: none; }
 .head-actions .btn.ghost { cursor: pointer; }
 .search { max-width: 420px; margin-bottom: 22px; }
@@ -808,8 +809,10 @@ dialog[open] { animation: fade-in 0.25s ease both; }
   .note-card { padding: 14px 16px 14px 20px; min-height: 72px; }
   .note-card h3 { font-size: 16.5px; }
   .head-actions .btn { padding: 10px 14px; font-size: 13px; }
-  .head-actions { gap: 8px; }
-  .head-actions .icon-btn { width: 38px; height: 38px; }
+  .head-actions { gap: 6px; }
+  .head-actions .icon-btn { width: 36px; height: 36px; }
+  .head-actions .count-pill { min-width: 36px; padding: 10px 12px; }
+  .view-head .display { font-size: 22px; }
   .add-link { flex-wrap: wrap; }
   .add-link .btn { width: 100%; }
   .feed { gap: 18px; }
