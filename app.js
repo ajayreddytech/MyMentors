@@ -51,6 +51,8 @@ const ICONS = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   chevron: '<path d="M9 6l6 6-6 6"/>',
   more: '<circle cx="5" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.8" fill="currentColor" stroke="none"/>',
+  qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h3M18 20h3v1M20 18h1"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
 };
 const icon = (name) =>
@@ -641,36 +643,6 @@ async function importDocx(blob, name) {
   toast(`Saved "${title}"`);
 }
 
-$("#picture-input").addEventListener("change", async (e) => {
-  const file = e.target.files[0];
-  e.target.value = "";
-  if (!file) return;
-  try {
-    await insertPictureAtCaret(file);
-    toast("Picture Added. Tap Save When Done.");
-  } catch (err) {
-    toast(`Couldn't Add Picture: ${err.message}`);
-  }
-});
-
-async function insertPictureAtCaret(file) {
-  const img = document.createElement("img");
-  img.src = await compressImage(file);
-  img.alt = "";
-  const sel = window.getSelection();
-  if (sel.rangeCount && readerBody.contains(sel.anchorNode)) {
-    const range = sel.getRangeAt(0);
-    range.deleteContents();
-    range.insertNode(img);
-    range.setStartAfter(img);
-    range.collapse(true);
-    sel.removeAllRanges();
-    sel.addRange(range);
-  } else {
-    readerBody.appendChild(img);
-  }
-}
-
 async function importTxt(filename, text) {
   const title = filename.replace(/\.txt$/i, "");
   if (bytesOf(text) > MAX_NOTE_BYTES) return toast(`"${title}" Is Too Large To Store (Max ~900 KB)`);
@@ -942,7 +914,6 @@ $("#hit-next").addEventListener("click", () => hitCount && setHit((hitIndex + 1)
 function openReader(id, opts = {}) {
   currentNote = notes.find((n) => n.id === id);
   if (!currentNote) return;
-  $("#reader-pin").textContent = isPinned(currentNote) ? "Unpin From Reading Now" : "Pin To Reading Now";
   $("#reader-title").textContent = currentNote.title;
   const body = $("#reader-body");
   if (currentNote.html) body.innerHTML = sanitizeNoteHtml(currentNote.html);
@@ -953,10 +924,8 @@ function openReader(id, opts = {}) {
   body.classList.remove("is-editing");
   readerTitle.contentEditable = "false";
   readerTitle.classList.remove("is-editing");
-  setReaderEditLabel("Edit");
   applyReaderSize();
   applyReadingTheme(readingTheme);
-  setReaderMenu(false);
   $("#reader").showModal();
   if (opts.parsed) highlightMatches(opts.parsed, opts.hit ?? 0);
   else $("#hit-bar").classList.add("hidden");
@@ -965,7 +934,7 @@ function applyReaderSize() {
   document.documentElement.style.setProperty("--reader-size", `${readerSize}px`);
   localStorage.setItem("mm-reader-size", String(readerSize));
 }
-/* Reading menu: font size, edit, delete and reading theme in one popover */
+/* Reading theme: one icon button cycles through the themes on each tap */
 const READING_THEMES = ["night", "midnight", "espresso", "forest", "dusk", "navy", "ink", "sage", "plum", "ocean", "cocoa", "indigo"];
 let readingTheme = READING_THEMES.includes(localStorage.getItem("mm-reading-theme"))
   ? localStorage.getItem("mm-reading-theme")
@@ -975,32 +944,15 @@ function applyReadingTheme(name) {
   readingTheme = name;
   $("#reader .sheet").dataset.reading = name;
   localStorage.setItem("mm-reading-theme", name);
-  $$("[data-reading-theme]").forEach((b) => b.classList.toggle("is-active", b.dataset.readingTheme === name));
 }
-
-const readerMenu = $("#reader-menu");
-const readerMenuBtn = $("#reader-menu-btn");
-function setReaderMenu(open) {
-  readerMenu.classList.toggle("hidden", !open);
-  readerMenuBtn.setAttribute("aria-expanded", String(open));
-}
-readerMenuBtn.addEventListener("click", (e) => {
-  e.stopPropagation();
-  setReaderMenu(readerMenu.classList.contains("hidden"));
+$("#reader-theme-btn").addEventListener("click", () => {
+  const next = READING_THEMES[(READING_THEMES.indexOf(readingTheme) + 1) % READING_THEMES.length];
+  applyReadingTheme(next);
 });
-document.addEventListener("click", (e) => {
-  if (!e.target.closest(".menu-wrap")) setReaderMenu(false);
-});
-$("#reader").addEventListener("close", () => setReaderMenu(false));
 
 /* Inline editing inside the reader: tap the text to place the cursor and type */
 const readerBody = $("#reader-body");
 let readerEditing = false;
-
-function setReaderEditLabel(text) {
-  const btn = readerMenu.querySelector('[data-act="edit"]');
-  if (btn) btn.textContent = text;
-}
 
 const readerTitle = $("#reader-title");
 
@@ -1010,7 +962,6 @@ function startReaderEdit() {
   readerBody.classList.add("is-editing");
   readerTitle.contentEditable = "true";
   readerTitle.classList.add("is-editing");
-  setReaderEditLabel("Save");
   readerBody.focus();
 }
 
@@ -1023,7 +974,6 @@ async function finishReaderEdit() {
   readerTitle.contentEditable = "false";
   readerTitle.classList.remove("is-editing");
   readerTitle.textContent = title;
-  setReaderEditLabel("Edit");
   if (!currentNote) return;
   // Read the full addresses back out of the short link labels, so the saved text keeps them
   readerBody.querySelectorAll("a[data-url]").forEach((a) => a.replaceWith(document.createTextNode(a.dataset.url)));
@@ -1068,85 +1018,6 @@ $("#reader").addEventListener("cancel", (e) => {
   if (readerEditing) {
     e.preventDefault();
     closeReader();
-  }
-});
-
-readerMenu.addEventListener("click", async (e) => {
-  const theme = e.target.closest("[data-reading-theme]");
-  if (theme) return applyReadingTheme(theme.dataset.readingTheme);
-
-  const btn = e.target.closest("[data-act]");
-  if (!btn) return;
-  switch (btn.dataset.act) {
-    case "size-up":
-      readerSize = Math.min(28, readerSize + 1);
-      applyReaderSize();
-      break;
-    case "size-down":
-      readerSize = Math.max(14, readerSize - 1);
-      applyReaderSize();
-      break;
-    case "pin": {
-      setReaderMenu(false);
-      if (!currentNote) break;
-      const pinned = !isPinned(currentNote);
-      try {
-        await setDoc(doc(db, "users", user.uid, "notes", currentNote.id), { pinned }, { merge: true });
-      } catch (err) {
-        toast(`Couldn't Update: ${err.message}`);
-        break;
-      }
-      $("#reader-pin").textContent = pinned ? "Unpin From Reading Now" : "Pin To Reading Now";
-      toast(pinned ? "Pinned To Reading Now" : "Moved To All Notes");
-      break;
-    }
-    case "link": {
-      setReaderMenu(false);
-      if (!currentNote) break;
-      if (!readerEditing) startReaderEdit();
-      // Remember where the cursor was, since the prompts take focus away from the text
-      const sel = window.getSelection();
-      const caret = sel.rangeCount && readerBody.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
-      const address = prompt("Web address (for example https://example.com):", "https://");
-      if (address === null) break;
-      const url = address.trim();
-      if (!/^(https?:\/\/|www\.)\S+$/i.test(url)) {
-        toast("Please Enter a Web Address Starting With https://");
-        break;
-      }
-      const label = (prompt("Text to show (leave blank to show the address):", "") ?? "").trim();
-      const a = document.createElement("a");
-      a.href = hrefOf(url);
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
-      a.textContent = label || url;
-      if (caret) {
-        caret.deleteContents();
-        caret.insertNode(a);
-        caret.setStartAfter(a);
-        caret.collapse(true);
-        sel.removeAllRanges();
-        sel.addRange(caret);
-      } else {
-        readerBody.appendChild(a);
-      }
-      toast("Link Added. Tap Save When Done.");
-      break;
-    }
-    case "picture":
-      setReaderMenu(false);
-      if (!readerEditing) startReaderEdit();
-      $("#picture-input").click();
-      break;
-    case "edit":
-      setReaderMenu(false);
-      return readerEditing ? finishReaderEdit() : startReaderEdit();
-    case "delete":
-      if (!currentNote || !confirm(`Move "${currentNote.title}" to Deleted Notes? You Can Restore It From the Account Menu.`)) return;
-      await setDoc(doc(db, "users", user.uid, "notes", currentNote.id), { deletedAt: serverTimestamp() }, { merge: true });
-      $("#reader").close();
-      toast("Note Deleted");
-      break;
   }
 });
 

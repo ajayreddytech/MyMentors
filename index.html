@@ -82,9 +82,9 @@
             <h2 class="display">Mentor Notes</h2>
           </div>
           <div class="head-actions">
-            <label class="btn ghost" for="file-input"><span data-icon="upload"></span> Upload</label>
+            <label class="icon-btn" for="file-input" title="Upload Notes" aria-label="Upload Notes"><span data-icon="upload"></span></label>
             <input id="file-input" type="file" accept=".txt,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden />
-            <button id="new-note-btn" class="btn primary" type="button"><span data-icon="plus"></span> New Note</button>
+            <button id="new-note-btn" class="icon-btn icon-primary" type="button" title="New Note" aria-label="New Note"><span data-icon="plus"></span></button>
             <button id="edit-notes-btn" class="icon-btn" type="button" title="Reorder Notes" aria-label="Reorder Notes"><span data-icon="reorder"></span></button>
             <span id="notes-count" class="btn primary count-pill" role="status" aria-label="Total notes" title="Total notes">0</span>
           </div>
@@ -102,11 +102,11 @@
             <h2 class="display">Mentor Feed</h2>
           </div>
           <div class="head-actions">
-            <label class="btn ghost" for="video-input"><span data-icon="upload"></span> Upload</label>
+            <label class="icon-btn" for="video-input" title="Upload Videos" aria-label="Upload Videos"><span data-icon="upload"></span></label>
             <input id="video-input" type="file" accept="video/*" multiple hidden />
-            <label class="btn ghost" for="qr-input"><span data-icon="plus"></span> QR</label>
+            <label class="icon-btn" for="qr-input" title="Add From QR Code" aria-label="Add From QR Code"><span data-icon="qr"></span></label>
             <input id="qr-input" type="file" accept="image/*" multiple hidden />
-            <button id="bulk-open" class="btn ghost" type="button"><span data-icon="plus"></span> Links</button>
+            <button id="bulk-open" class="icon-btn" type="button" title="Paste Many Links" aria-label="Paste Many Links"><span data-icon="link"></span></button>
             <button id="clear-videos-btn" class="btn danger" type="button" style="display:none">Clear Videos</button>
           </div>
         </div>
@@ -134,34 +134,7 @@
     <div class="sheet" data-reading="night">
       <div class="sheet-head">
         <h3 id="reader-title"></h3>
-        <div class="menu-wrap">
-          <button class="icon-btn" type="button" id="reader-menu-btn" aria-haspopup="true" aria-expanded="false" aria-label="Reading Menu"><span data-icon="more"></span></button>
-          <div id="reader-menu" class="reader-menu hidden" role="menu">
-            <button type="button" role="menuitem" data-act="size-up">Increase Font</button>
-            <button type="button" role="menuitem" data-act="size-down">Decrease Font</button>
-            <button type="button" role="menuitem" data-act="edit">Edit</button>
-            <button type="button" role="menuitem" data-act="picture">Add Picture</button>
-            <button type="button" role="menuitem" data-act="link">Add Link</button>
-            <button type="button" role="menuitem" data-act="pin" id="reader-pin">Pin To Reading Now</button>
-            <button type="button" role="menuitem" data-act="delete" class="danger">Delete</button>
-            <div class="menu-sep"></div>
-            <p class="menu-label">Reading Theme</p>
-            <div class="theme-list">
-              <button type="button" data-reading-theme="night"><i class="swatch" style="background:#141226"></i>Night</button>
-              <button type="button" data-reading-theme="midnight"><i class="swatch" style="background:#000000"></i>Midnight</button>
-              <button type="button" data-reading-theme="espresso"><i class="swatch" style="background:#1f1611"></i>Espresso</button>
-              <button type="button" data-reading-theme="forest"><i class="swatch" style="background:#0f1d17"></i>Forest</button>
-              <button type="button" data-reading-theme="dusk"><i class="swatch" style="background:#1d1530"></i>Dusk</button>
-              <button type="button" data-reading-theme="navy"><i class="swatch" style="background:#0b1a33"></i>Navy Gold</button>
-              <button type="button" data-reading-theme="ink"><i class="swatch" style="background:#14171c"></i>Ink</button>
-              <button type="button" data-reading-theme="sage"><i class="swatch" style="background:#1a2822"></i>Sage</button>
-              <button type="button" data-reading-theme="plum"><i class="swatch" style="background:#241a2b"></i>Plum</button>
-              <button type="button" data-reading-theme="ocean"><i class="swatch" style="background:#0d2029"></i>Ocean</button>
-              <button type="button" data-reading-theme="cocoa"><i class="swatch" style="background:#2a2019"></i>Cocoa</button>
-              <button type="button" data-reading-theme="indigo"><i class="swatch" style="background:#1b1d38"></i>Indigo</button>
-            </div>
-          </div>
-        </div>
+        <button class="icon-btn" type="button" id="reader-theme-btn" title="Change Reading Theme" aria-label="Change Reading Theme"><span data-icon="palette"></span></button>
         <button class="icon-btn" type="button" id="reader-close" aria-label="Close"><span data-icon="close"></span></button>
       </div>
       <div id="hit-bar" class="hit-bar hidden">
@@ -190,8 +163,6 @@
       </div>
     </form>
   </dialog>
-
-  <input id="picture-input" type="file" accept="image/*" hidden />
 
   <!-- Bulk Add -->
   <dialog id="bulk-dialog" aria-labelledby="bulk-heading">

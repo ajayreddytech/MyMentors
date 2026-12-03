@@ -1,4 +1,4 @@
-const VERSION = "mymentors-v51";
+const VERSION = "mymentors-v52";
 const SHARE_CACHE = "mymentors-share-inbox";
 const SHELL = [
   "/",

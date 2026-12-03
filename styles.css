@@ -147,6 +147,12 @@ code { background: var(--surface-strong); padding: 2px 6px; border-radius: 6px; 
 .icon-btn:hover { background: var(--surface-strong); }
 .icon-btn:active { transform: scale(0.92); }
 .icon-btn.danger { color: var(--danger); }
+.icon-btn.icon-primary {
+  background: linear-gradient(120deg, var(--a2), var(--a3));
+  color: var(--on-accent);
+  border-color: transparent;
+  box-shadow: 0 12px 30px -12px var(--a2);
+}
 .icon-btn svg, [data-icon] svg { width: 18px; height: 18px; display: block; }
 
 .eyebrow {
@@ -770,61 +776,6 @@ dialog[open] { animation: fade-in 0.25s ease both; }
   border-color: var(--r-line, var(--border));
 }
 
-/* Menu popover */
-.menu-wrap { position: relative; flex: none; }
-.reader-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 8px);
-  z-index: 5;
-  min-width: 230px;
-  padding: 8px;
-  border-radius: 16px;
-  background: var(--r-bg, #141226);
-  color: var(--r-text, #e9e9f2);
-  border: 1px solid var(--r-line, var(--border));
-  box-shadow: 0 24px 50px -12px rgba(0, 0, 0, 0.55);
-  animation: rise 0.2s both;
-}
-.reader-menu > button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 11px 12px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: inherit;
-  font-size: 15px;
-  text-align: left;
-  cursor: pointer;
-}
-.reader-menu > button:hover { background: var(--r-line, var(--surface)); }
-.reader-menu > button.danger { color: var(--danger); }
-.menu-sep { height: 1px; margin: 8px 6px; background: var(--r-line, var(--border)); }
-.menu-label {
-  padding: 6px 12px 4px;
-  font-size: 12px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  opacity: 0.6;
-}
-.theme-list { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-.theme-list button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 10px;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: transparent;
-  color: inherit;
-  font-size: 14px;
-  cursor: pointer;
-}
-.theme-list button.is-active { border-color: var(--a2); }
-.swatch { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(128, 128, 128, 0.4); flex: none; }
 .sheet-body {
   overflow-y: auto;
   padding: 24px 26px 48px;
