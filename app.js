@@ -371,9 +371,12 @@ function renderNotes() {
   }
 }
 
+// First letter of each word in capitals ("my first note" -> "My First Note")
+const titleCase = (s) => String(s).replace(/(^|\s)(\p{Ll})/gu, (_, space, ch) => space + ch.toUpperCase());
+
 async function saveNote({ id = null, title, content, html }) {
   const payload = {
-    title: (title || "").trim() || "Untitled Note",
+    title: titleCase((title || "").trim()) || "Untitled Note",
     content,
     updatedAt: serverTimestamp(),
   };
@@ -805,7 +808,7 @@ function startReaderEdit() {
 async function finishReaderEdit() {
   if (!readerEditing) return;
   readerEditing = false;
-  const title = readerTitle.innerText.replace(/\s+/g, " ").trim() || "Untitled Note";
+  const title = titleCase(readerTitle.innerText.replace(/\s+/g, " ").trim()) || "Untitled Note";
   readerBody.contentEditable = "false";
   readerBody.classList.remove("is-editing");
   readerTitle.contentEditable = "false";
