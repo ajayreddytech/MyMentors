@@ -343,6 +343,9 @@ main { padding: 8px 20px calc(env(safe-area-inset-bottom) + 130px); }
 }
 .note-card { -webkit-touch-callout: none; user-select: none; }
 .delete-btn { color: #ff8a80; border-color: rgba(255, 138, 128, 0.35); }
+.note-menu-actions { display: flex; flex-direction: column; gap: 10px; }
+.note-menu-actions .btn { width: 100%; }
+.reorder-grid .note-card { cursor: grab; }
 
 .account-profile { display: flex; align-items: center; gap: 14px; padding: 6px 2px 14px; }
 .account-profile .muted { font-size: 13px; word-break: break-all; }
@@ -436,7 +439,9 @@ main { padding: 8px 20px calc(env(safe-area-inset-bottom) + 130px); }
 /* Reels: Instagram's video box is about 420 x 500px; the frame stops where the footer begins */
 .embed.reel { aspect-ratio: 21 / 25; }
 /* Google Drive player: uncropped. Tall frame so a vertical video fits whole, not squeezed under Google's bars */
-.embed.drive { aspect-ratio: auto; height: min(84vh, 760px); background: #000; }
+/* Square corners: the rounded corner was cutting off Google's open-in-new-tab icon at the top right */
+.embed.drive { aspect-ratio: auto; height: min(84vh, 760px); background: #000; border-radius: 0; overflow: visible; }
+.embed.drive iframe { border-radius: 0; }
 .embed.drive iframe { top: 0; height: 100%; }
 .embed iframe {
   position: absolute;

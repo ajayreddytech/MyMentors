@@ -82,8 +82,7 @@
             <label class="btn ghost" for="file-input"><span data-icon="upload"></span> Upload</label>
             <input id="file-input" type="file" accept=".txt,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden />
             <button id="new-note-btn" class="btn primary" type="button"><span data-icon="plus"></span> New Note</button>
-            <button id="edit-notes-btn" class="icon-btn" type="button" title="Edit Notes" aria-label="Edit Notes"><span data-icon="edit"></span></button>
-            <button id="delete-selected" class="icon-btn delete-btn" type="button" disabled style="display:none" title="Delete Selected" aria-label="Delete Selected"><span data-icon="trash"></span></button>
+            <button id="edit-notes-btn" class="icon-btn" type="button" title="Reorder Notes" aria-label="Reorder Notes"><span data-icon="reorder"></span></button>
           </div>
         </div>
         <input id="note-search" class="field search" type="search" placeholder="Search Your Notes…" />
@@ -192,6 +191,20 @@
           <button class="btn ghost" type="button" id="bulk-cancel">Cancel</button>
           <button id="bulk-add" class="btn primary" type="button">Add All Links</button>
         </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Long-press note menu -->
+  <dialog id="note-menu" aria-labelledby="note-menu-title">
+    <div class="sheet compose">
+      <div class="sheet-head">
+        <h3 id="note-menu-title"></h3>
+        <button class="icon-btn" type="button" id="note-menu-close" aria-label="Close"><span data-icon="close"></span></button>
+      </div>
+      <div class="compose-body note-menu-actions">
+        <button class="btn primary" type="button" id="note-menu-pin">Pin To Reading Now</button>
+        <button class="btn danger" type="button" id="note-menu-delete">Delete</button>
       </div>
     </div>
   </dialog>
