@@ -476,7 +476,6 @@ mark.hit.current { background: var(--a2); color: var(--on-accent); box-shadow: 0
 .note-menu button:hover, .note-menu button:focus-visible { background: rgba(201, 168, 92, 0.12); outline: none; }
 .note-menu button.danger { color: #ff8a80; }
 @keyframes menuIn { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
-.reorder-grid .note-card { cursor: grab; }
 /* Titles always show the first letter of each word in capitals, including older notes */
 .note-card h3, #reader-title, .deleted-info strong { text-transform: capitalize; }
 
@@ -508,8 +507,6 @@ mark.hit.current { background: var(--a2); color: var(--on-accent); box-shadow: 0
 .edit-bar .btn.danger { box-shadow: 0 12px 30px -12px rgba(0, 0, 0, 0.6); background: var(--surface-strong); }
 .btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
 .btn.danger:disabled { opacity: 0.45; cursor: default; }
-#edit-notes-btn.is-on { background: linear-gradient(120deg, var(--a2), var(--a3)); color: var(--on-accent); border-color: transparent; }
-#edit-notes-btn.is-on svg { stroke-width: 2.6; }
 .note-card .preview {
   color: var(--muted);
   font-size: 14px;

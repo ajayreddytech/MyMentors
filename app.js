@@ -45,7 +45,6 @@ const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
   palette: '<circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 1 0 0 20c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4c3 0 5.6-2.5 5.6-5.5C22.5 6 18 2 12 2z"/>',
-  reorder: '<path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
@@ -285,8 +284,8 @@ function startListeners(uid) {
     collection(db, "users", uid, "notes"),
     (snap) => {
       notes = snap.docs.map((d) => ({ id: d.id, ...d.data(opts) }));
-      $("#notes-count").textContent = sortedNotes().length; // updates even in reorder mode
-      if (!editMode) renderNotes();
+      $("#notes-count").textContent = sortedNotes().length;
+      renderNotes();
       if (accountDialog.open) renderAccount();
     },
     (err) => toast(`Notes Sync: ${err.message}`),
@@ -451,7 +450,6 @@ function renderResults(parsed) {
   $("#notes-list").innerHTML = noteCount
     ? `<p class="result-count">${hits} ${hits === 1 ? "match" : "matches"} in ${noteCount} ${noteCount === 1 ? "note" : "notes"}</p>${cards.join("")}`
     : "";
-  bindSortables();
   const empty = $("#notes-empty");
   empty.classList.toggle("hidden", noteCount > 0);
   empty.textContent = "No Notes Match Your Search.";
@@ -460,20 +458,14 @@ function renderResults(parsed) {
 function renderNotes() {
   const parsed = parseSearch($("#note-search").value);
   $("#notes-count").textContent = sortedNotes().length;
-  if (!editMode && (parsed.phrases.length || parsed.terms.length)) return renderResults(parsed);
+  if (parsed.phrases.length || parsed.terms.length) return renderResults(parsed);
 
-  const list = editMode ? workingNotes : sortedNotes();
-  if (editMode) {
-    // Reorder mode: one flat list, so a note can be dragged anywhere
-    $("#notes-list").innerHTML = `<div class="notes-grid reorder-grid">${list.map(noteCard).join("")}</div>`;
-  } else {
-    const reading = list.filter(isPinned);
-    const others = list.filter((n) => !isPinned(n));
-    $("#notes-list").innerHTML =
-      (reading.length ? noteSection("Reading Now", "reading", reading) : "") +
-      (others.length ? noteSection("All Notes", "all", others) : "");
-  }
-  bindSortables();
+  const list = sortedNotes();
+  const reading = list.filter(isPinned);
+  const others = list.filter((n) => !isPinned(n));
+  $("#notes-list").innerHTML =
+    (reading.length ? noteSection("Reading Now", "reading", reading) : "") +
+    (others.length ? noteSection("All Notes", "all", others) : "");
 
   const empty = $("#notes-empty");
   empty.classList.toggle("hidden", list.length > 0);
@@ -661,70 +653,9 @@ $("#file-input").addEventListener("change", async (e) => {
 
 $("#note-search").addEventListener("input", renderNotes);
 
-/* Reorder mode: one flat list. Drag a note anywhere; each drop saves the new order straight away. */
-let editMode = false;
-let workingNotes = [];
-let sortables = [];
 let menuNoteId = null;
 const notesList = $("#notes-list");
 const noteMenu = $("#note-menu");
-
-function bindSortables() {
-  sortables.forEach((s) => s.destroy());
-  sortables = [];
-  if (!editMode || !window.Sortable) return;
-  const grid = notesList.querySelector(".reorder-grid");
-  if (!grid) return;
-  sortables.push(
-    new Sortable(grid, {
-      animation: 150,
-      delay: 120,
-      delayOnTouchOnly: true,
-      touchStartThreshold: 4,
-      ghostClass: "sortable-ghost",
-      chosenClass: "sortable-chosen",
-      onEnd: onNotesDropped,
-    }),
-  );
-}
-
-async function onNotesDropped(evt) {
-  if (evt.oldIndex === evt.newIndex) return;
-  const ids = [...notesList.querySelectorAll(".note-card")].map((el) => el.dataset.id);
-  workingNotes = ids.map((id) => workingNotes.find((n) => n.id === id)).filter(Boolean);
-  const base = collection(db, "users", user.uid, "notes");
-  const batch = writeBatch(db);
-  workingNotes.forEach((n, i) => {
-    if (n.order !== i) {
-      batch.update(doc(base, n.id), { order: i });
-      n.order = i;
-    }
-  });
-  try {
-    await batch.commit();
-  } catch (err) {
-    toast(`Couldn't Save Order: ${err.message}`);
-  }
-}
-
-function setReorderIcon(on) {
-  const btn = $("#edit-notes-btn");
-  btn.setAttribute("aria-label", on ? "Finish Reordering" : "Reorder Notes");
-  btn.title = on ? "Finish Reordering" : "Reorder Notes";
-  btn.classList.toggle("is-on", on);
-}
-
-function toggleReorder() {
-  editMode = !editMode;
-  if (editMode) {
-    workingNotes = sortedNotes().map((n) => ({ ...n })); // copies, so the live list isn't touched
-    $("#note-search").value = "";
-  }
-  $("#note-search").disabled = editMode;
-  setReorderIcon(editMode);
-  renderNotes();
-}
-$("#edit-notes-btn").addEventListener("click", toggleReorder);
 
 /* Long press a note to open its menu: Pin / Unpin, or Delete */
 let pressTimer = null;
@@ -785,7 +716,7 @@ $("#note-menu-delete").addEventListener("click", async () => {
 
 notesList.addEventListener("pointerdown", (e) => {
   const card = e.target.closest(".note-card");
-  if (!card || editMode) return;
+  if (!card) return;
   pressFired = false;
   clearTimeout(pressTimer);
   pressTimer = setTimeout(() => {
@@ -806,7 +737,6 @@ notesList.addEventListener("click", (e) => {
     pressFired = false;
     return;
   }
-  if (editMode) return;
   const snip = e.target.closest(".snippet");
   const card = e.target.closest(".note-card");
   if (!snip && !card) return;
@@ -816,7 +746,7 @@ notesList.addEventListener("click", (e) => {
   openReader(card.dataset.id, { parsed: searching ? parsed : null, hit: 0 });
 });
 notesList.addEventListener("keydown", (e) => {
-  if (!editMode && e.key === "Enter" && e.target.classList?.contains("note-card")) openReader(e.target.dataset.id);
+  if (e.key === "Enter" && e.target.classList?.contains("note-card")) openReader(e.target.dataset.id);
 });
 
 /* Search matches inside the open note: every match is highlighted, and the counter moves between them */
