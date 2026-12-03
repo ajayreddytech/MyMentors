@@ -813,6 +813,7 @@ dialog[open] { animation: fade-in 0.25s ease both; }
   .add-link { flex-wrap: wrap; }
   .add-link .btn { width: 100%; }
   .feed { gap: 18px; }
+  .feed-card { width: 92%; } /* phones: slightly narrower cards so the left and right edges of each post show */
 
   /* Floating bar drops to the bottom on phones */
   .dock {
