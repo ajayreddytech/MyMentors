@@ -114,6 +114,22 @@
         <div id="feed-list" class="feed"></div>
         <div id="feed-empty" class="empty hidden"></div>
       </section>
+
+      <!-- Mentor Wisdom -->
+      <section id="view-wisdom" class="view" aria-label="Mentor Wisdom">
+        <div class="view-head">
+          <div>
+            <h2 class="display">Mentor Wisdom</h2>
+          </div>
+          <div class="head-actions">
+            <label class="icon-btn" for="qr-input" title="Add From QR Code" aria-label="Add From QR Code"><span data-icon="qr"></span></label>
+            <input id="qr-input" type="file" accept="image/*" multiple hidden />
+            <button id="wisdom-bulk-open" class="icon-btn" type="button" title="Paste Many Links" aria-label="Paste Many Links"><span data-icon="link"></span></button>
+          </div>
+        </div>
+        <div id="wisdom-list" class="feed"></div>
+        <div id="wisdom-empty" class="empty hidden"></div>
+      </section>
     </main>
 
     <nav class="dock" aria-label="Main Navigation">
@@ -122,6 +138,9 @@
       </button>
       <button class="dock-btn" type="button" data-view="feed" aria-label="Feed">
         <span data-icon="feed"></span><span class="tip">Feed</span>
+      </button>
+      <button class="dock-btn" type="button" data-view="wisdom" aria-label="Mentor Wisdom">
+        <span data-icon="bulb"></span><span class="tip">Mentor Wisdom</span>
       </button>
     </nav>
   </div>
@@ -169,7 +188,7 @@
         <button class="icon-btn" type="button" id="bulk-close" aria-label="Close"><span data-icon="close"></span></button>
       </div>
       <div class="compose-body">
-        <p class="muted hint">One Instagram or Google Drive Link per Line. Each Link Is Added as Its Own Feed Item.</p>
+        <p id="bulk-hint" class="muted hint">One Instagram or Google Drive Link per Line. Each Link Is Added as Its Own Feed Item.</p>
         <textarea id="bulk-input" class="field" placeholder="Paste Links Here…"></textarea>
         <div class="compose-actions">
           <button class="btn ghost" type="button" id="bulk-cancel">Cancel</button>

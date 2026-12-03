@@ -53,6 +53,7 @@ const ICONS = {
   qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v3M14 20h3M18 20h3v1M20 18h1"/>',
   link: '<path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
 };
 const icon = (name) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] ?? ""}</svg>`;
@@ -134,8 +135,11 @@ let storage;
 let user = null;
 let notes = [];
 let feed = [];
+let wisdom = [];
+let bulkTarget = "feed"; // which collection the Paste Many Links box writes to
 let unsubNotes = null;
 let unsubFeed = null;
+let unsubWisdom = null;
 let editingNoteId = null;
 let currentNote = null;
 let readerSize = Number(localStorage.getItem("mm-reader-size")) || 17;
@@ -267,6 +271,7 @@ function leaveApp() {
   stopListeners();
   notes = [];
   feed = [];
+  wisdom = [];
   showScreen("signin");
 }
 
@@ -274,7 +279,8 @@ function leaveApp() {
 function stopListeners() {
   unsubNotes?.();
   unsubFeed?.();
-  unsubNotes = unsubFeed = null;
+  unsubWisdom?.();
+  unsubNotes = unsubFeed = unsubWisdom = null;
 }
 
 function startListeners(uid) {
@@ -297,6 +303,14 @@ function startListeners(uid) {
       renderFeed();
     },
     (err) => toast(`Feed Sync: ${err.message}`),
+  );
+  unsubWisdom = onSnapshot(
+    query(collection(db, "users", uid, "wisdom"), orderBy("createdAt", "desc")),
+    (snap) => {
+      wisdom = snap.docs.map((d) => ({ id: d.id, ...d.data(opts) }));
+      renderWisdom();
+    },
+    (err) => toast(`Mentor Wisdom Sync: ${err.message}`),
   );
 }
 
@@ -975,8 +989,19 @@ $("#compose-form").addEventListener("submit", async (e) => {
 });
 
 /* ============ Feed ============ */
+const FEED_EMPTY = `<p>Your Feed Is Empty.</p><p>Share An Instagram Post Or Reel To <strong>My Mentors</strong>, Or Paste Its Link Above.</p>`;
+const WISDOM_EMPTY = `<p>No Saved Posts Yet.</p><p>Add From A QR Code Photo, Or Use <strong>Paste Many Links</strong>.</p>`;
+
 function renderFeed() {
-  $("#feed-list").innerHTML = feed
+  renderList(feed, "#feed-list", "#feed-empty", FEED_EMPTY);
+}
+
+function renderWisdom() {
+  renderList(wisdom, "#wisdom-list", "#wisdom-empty", WISDOM_EMPTY);
+}
+
+function renderList(items, listSel, emptySel, emptyHtml) {
+  $(listSel).innerHTML = items
     .map((f, i) => {
       // Instagram embeds are cropped to the video itself (see .embed iframe in styles.css)
       const media =
@@ -995,11 +1020,9 @@ function renderFeed() {
     })
     .join("");
 
-  const empty = $("#feed-empty");
-  empty.classList.toggle("hidden", feed.length > 0);
-  empty.innerHTML = feed.length
-    ? ""
-    : `<p>Your Feed Is Empty.</p><p>Share An Instagram Post Or Reel To <strong>My Mentors</strong>, Or Paste Its Link Above.</p>`;
+  const empty = $(emptySel);
+  empty.classList.toggle("hidden", items.length > 0);
+  empty.innerHTML = items.length ? "" : emptyHtml;
 }
 
 async function saveFeedItem(item, caption = "") {
@@ -1008,6 +1031,16 @@ async function saveFeedItem(item, caption = "") {
   // Deterministic id: sharing the same post twice just moves it to the top
   await setDoc(doc(db, "users", user.uid, "feed", item.id), data, { merge: true });
   toast(`Saved To Your Feed (${LABEL[item.kind]})`);
+}
+
+/* Mentor Wisdom: saved posts from QR photos and bulk paste, kept out of the Feed */
+async function saveWisdomItem(item) {
+  await setDoc(
+    doc(db, "users", user.uid, "wisdom", item.id),
+    { kind: item.kind, url: item.url, embed: item.embed, createdAt: serverTimestamp() },
+    { merge: true },
+  );
+  toast(`Saved To Mentor Wisdom (${LABEL[item.kind]})`);
 }
 
 /* Uploaded videos: file goes to Firebase Storage, feed entry keeps its URL */
@@ -1094,7 +1127,7 @@ $("#qr-input").addEventListener("change", async (e) => {
         toast(`${f.name} Isn't An Instagram Post Link`);
         continue;
       }
-      await saveFeedItem(item);
+      await saveWisdomItem(item);
     } catch (err) {
       toast(`Couldn't Read ${f.name}: ${err.message}`);
     }
@@ -1102,7 +1135,16 @@ $("#qr-input").addEventListener("change", async (e) => {
 });
 
 /* Bulk add: paste many links, one per line */
-$("#bulk-open").addEventListener("click", () => $("#bulk-dialog").showModal());
+function openBulk(target) {
+  bulkTarget = target;
+  $("#bulk-hint").textContent =
+    target === "wisdom"
+      ? "One Instagram or Google Drive Link per Line. Each Link Is Added to Mentor Wisdom."
+      : "One Instagram or Google Drive Link per Line. Each Link Is Added as Its Own Feed Item.";
+  $("#bulk-dialog").showModal();
+}
+$("#bulk-open").addEventListener("click", () => openBulk("feed"));
+$("#wisdom-bulk-open").addEventListener("click", () => openBulk("wisdom"));
 $("#bulk-close").addEventListener("click", () => $("#bulk-dialog").close());
 $("#bulk-cancel").addEventListener("click", () => $("#bulk-dialog").close());
 
@@ -1115,7 +1157,7 @@ $("#bulk-add").addEventListener("click", async () => {
   }
   if (!items.size) return toast("No Instagram or Drive Links Found");
 
-  const col = collection(db, "users", user.uid, "feed");
+  const col = collection(db, "users", user.uid, bulkTarget);
   const all = [...items.values()];
   try {
     for (let i = 0; i < all.length; i += 400) {
@@ -1134,7 +1176,7 @@ $("#bulk-add").addEventListener("click", async () => {
   }
   input.value = "";
   $("#bulk-dialog").close();
-  toast(`Added ${all.length} Link(s) To Your Feed`);
+  toast(`Added ${all.length} Link(s) To ${bulkTarget === "wisdom" ? "Mentor Wisdom" : "Your Feed"}`);
 });
 
 /* ============ Navigation (Dock) ============ */
