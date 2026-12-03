@@ -63,7 +63,7 @@
         <h1>My Mentors</h1>
       </div>
       <div class="top-actions">
-        <button id="signout-btn" class="avatar" type="button" title="Sign Out" aria-label="Sign Out">
+        <button id="account-btn" class="avatar" type="button" title="Account" aria-label="Account">
           <img id="avatar" alt="" referrerpolicy="no-referrer" />
           <span id="avatar-initial"></span>
         </button>
@@ -193,6 +193,17 @@
           <button id="bulk-add" class="btn primary" type="button">Add All Links</button>
         </div>
       </div>
+    </div>
+  </dialog>
+
+  <!-- Account menu -->
+  <dialog id="account-dialog" aria-labelledby="account-heading">
+    <div class="sheet compose">
+      <div class="sheet-head">
+        <h3 id="account-heading">Account</h3>
+        <button class="icon-btn" type="button" id="account-close" aria-label="Close"><span data-icon="close"></span></button>
+      </div>
+      <div id="account-body" class="compose-body"></div>
     </div>
   </dialog>
 

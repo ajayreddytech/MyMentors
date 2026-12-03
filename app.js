@@ -176,8 +176,71 @@ async function signIn() {
 }
 $("#google-btn")?.addEventListener("click", signIn);
 
-$("#signout-btn").addEventListener("click", async () => {
-  if (confirm("Sign Out of My Mentors on This Device?")) await signOut(auth);
+/* ============ Account menu: profile, Deleted Notes, Sign Out ============ */
+const accountDialog = $("#account-dialog");
+const accountBody = $("#account-body");
+
+$("#account-btn").addEventListener("click", () => {
+  renderAccount();
+  accountDialog.showModal();
+});
+$("#account-close").addEventListener("click", () => accountDialog.close());
+
+function renderAccount() {
+  if (!user) return;
+  const deleted = notes.filter((n) => n.deletedAt).sort((a, b) => toDate(b.deletedAt) - toDate(a.deletedAt));
+  const avatar = user.photoURL
+    ? `<img class="account-avatar" src="${esc(user.photoURL)}" alt="" referrerpolicy="no-referrer" />`
+    : `<span class="account-avatar account-initial">${esc((user.displayName || user.email || "M")[0].toUpperCase())}</span>`;
+  accountBody.innerHTML = `
+    <div class="account-profile">
+      ${avatar}
+      <div>
+        <strong>${esc(user.displayName || "Signed In")}</strong>
+        <div class="muted">${esc(user.email || "")}</div>
+      </div>
+    </div>
+    <p class="section-label">Deleted Notes (${deleted.length})</p>
+    <div class="deleted-list">
+      ${
+        deleted.length
+          ? deleted
+              .map(
+                (n) => `
+        <div class="deleted-row">
+          <div class="deleted-info">
+            <strong>${esc(n.title)}</strong>
+            <span class="muted">Deleted ${fmtDate(toDate(n.deletedAt))}</span>
+          </div>
+          <div class="deleted-actions">
+            <button class="btn ghost" type="button" data-restore="${esc(n.id)}">Restore</button>
+            <button class="btn danger" type="button" data-forever="${esc(n.id)}">Delete Forever</button>
+          </div>
+        </div>`,
+              )
+              .join("")
+          : '<p class="muted">Nothing Here. Deleted Notes Stay Here Until You Restore Them.</p>'
+      }
+    </div>
+    <div class="compose-actions">
+      <button class="btn ghost" type="button" id="account-signout">Sign Out</button>
+    </div>`;
+}
+
+accountBody.addEventListener("click", async (e) => {
+  const restore = e.target.closest("[data-restore]");
+  const forever = e.target.closest("[data-forever]");
+  if (restore) {
+    await setDoc(doc(db, "users", user.uid, "notes", restore.dataset.restore), { deletedAt: null }, { merge: true });
+    toast("Note Restored");
+  } else if (forever) {
+    const note = notes.find((n) => n.id === forever.dataset.forever);
+    if (!note || !confirm(`Delete "${note.title}" Forever? This Can't Be Undone.`)) return;
+    await deleteDoc(doc(db, "users", user.uid, "notes", note.id));
+    toast("Deleted Forever");
+  } else if (e.target.closest("#account-signout")) {
+    if (confirm("Sign Out of My Mentors on This Device?")) await signOut(auth);
+  }
 });
 
 function enterApp(u) {
@@ -219,6 +282,7 @@ function startListeners(uid) {
     (snap) => {
       notes = snap.docs.map((d) => ({ id: d.id, ...d.data(opts) }));
       if (!editMode) renderNotes();
+      if (accountDialog.open) renderAccount();
     },
     (err) => toast(`Notes Sync: ${err.message}`),
   );
@@ -234,9 +298,36 @@ function startListeners(uid) {
 
 /* ============ Notes ============ */
 // Saved order: notes sort by their `order` number; notes without one fall to the bottom, newest first.
+// Notes in Deleted Notes (deletedAt set) are kept, but hidden from the library
 function sortedNotes() {
-  return [...notes].sort(
+  return notes.filter((n) => !n.deletedAt).sort(
     (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || toDate(b.createdAt) - toDate(a.createdAt),
+  );
+}
+
+/* ============ Search ============
+   Case, punctuation and symbols are ignored. Words match whole words only ("cat" will not match "category").
+   Text in "double quotes" must appear as that exact phrase. Several words or phrases must all be present. */
+const normText = (s) =>
+  ` ${String(s).toLowerCase().replace(/['’`]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+
+function parseSearch(raw) {
+  const phrases = [];
+  const rest = raw.replace(/"([^"]*)"/g, (_, p) => {
+    const words = normText(p).trim();
+    if (words) phrases.push(words);
+    return " ";
+  });
+  const terms = normText(rest).trim().split(/\s+/).filter(Boolean);
+  return { phrases, terms };
+}
+
+function noteMatches(note, { phrases, terms }) {
+  if (!phrases.length && !terms.length) return true;
+  const haystack = normText(`${note.title || ""} ${note.content || ""}`);
+  return (
+    phrases.every((p) => haystack.includes(` ${p} `)) &&
+    terms.every((t) => haystack.includes(` ${t} `))
   );
 }
 
@@ -252,9 +343,9 @@ function noteCard(n, i) {
 }
 
 function renderNotes() {
-  const q = $("#note-search").value.trim().toLowerCase();
+  const parsed = parseSearch($("#note-search").value);
   const source = editMode ? workingNotes : sortedNotes();
-  const list = q ? source.filter((n) => `${n.title} ${n.content}`.toLowerCase().includes(q)) : source;
+  const list = source.filter((n) => noteMatches(n, parsed));
   const reading = list.filter(isPinned);
   const others = list.filter((n) => !isPinned(n));
 
@@ -272,7 +363,7 @@ function renderNotes() {
 
   const empty = $("#notes-empty");
   empty.classList.toggle("hidden", list.length > 0);
-  if (!notes.length) {
+  if (!sortedNotes().length) {
     empty.innerHTML = `<p>No Notes Yet.</p><p>Upload a <strong>.txt</strong> File From Your Phone, or Tap <strong>New Note</strong>.</p>`;
   } else {
     empty.textContent = "No Notes Match Your Search.";
@@ -512,7 +603,7 @@ function startEditing() {
 
 async function finishEditing() {
   const deleteIds = [...pendingDelete];
-  if (deleteIds.length && !confirm(`Delete ${deleteIds.length} Note(s)? This Can't Be Undone.`)) return;
+  if (deleteIds.length && !confirm(`Move ${deleteIds.length} Note(s) to Deleted Notes? You Can Restore Them From the Account Menu.`)) return;
 
   const base = collection(db, "users", user.uid, "notes");
   const batch = writeBatch(db);
@@ -521,7 +612,7 @@ async function finishEditing() {
     const pinChanged = original && isPinned(original) !== isPinned(n);
     if (original?.order !== i || pinChanged) batch.update(doc(base, n.id), { order: i, pinned: isPinned(n) });
   });
-  deleteIds.forEach((id) => batch.delete(doc(base, id)));
+  deleteIds.forEach((id) => batch.update(doc(base, id), { deletedAt: serverTimestamp() }));
   try {
     await batch.commit();
   } catch (err) {
@@ -763,8 +854,8 @@ readerMenu.addEventListener("click", async (e) => {
       setReaderMenu(false);
       return readerEditing ? finishReaderEdit() : startReaderEdit();
     case "delete":
-      if (!currentNote || !confirm(`Delete "${currentNote.title}"? This Can't Be Undone.`)) return;
-      await deleteDoc(doc(db, "users", user.uid, "notes", currentNote.id));
+      if (!currentNote || !confirm(`Move "${currentNote.title}" to Deleted Notes? You Can Restore It From the Account Menu.`)) return;
+      await setDoc(doc(db, "users", user.uid, "notes", currentNote.id), { deletedAt: serverTimestamp() }, { merge: true });
       $("#reader").close();
       toast("Note Deleted");
       break;
@@ -811,9 +902,6 @@ function renderFeed() {
       return `
       <article class="feed-card" style="animation-delay:${Math.min(i, 10) * 60}ms">
         ${media}
-        <div class="feed-foot">
-          <button class="remove-btn" type="button" data-del-feed="${esc(f.id)}" aria-label="Remove From Feed">${icon("trash")}</button>
-        </div>
       </article>`;
     })
     .join("");
@@ -958,15 +1046,6 @@ $("#bulk-add").addEventListener("click", async () => {
   input.value = "";
   $("#bulk-dialog").close();
   toast(`Added ${all.length} Link(s) To Your Feed`);
-});
-
-$("#feed-list").addEventListener("click", async (e) => {
-  const btn = e.target.closest("[data-del-feed]");
-  if (!btn || !confirm("Remove This From Your Feed?")) return;
-  const item = feed.find((f) => f.id === btn.dataset.delFeed);
-  await deleteDoc(doc(db, "users", user.uid, "feed", btn.dataset.delFeed));
-  if (item?.storagePath) await deleteObject(ref(storage, item.storagePath)).catch(() => {});
-  toast("Removed From Feed");
 });
 
 /* Localhost-only: remove all Drive and uploaded videos from the feed, so they can be re-added cleanly */

@@ -343,6 +343,20 @@ main { padding: 8px 20px calc(env(safe-area-inset-bottom) + 130px); }
 }
 .note-card { -webkit-touch-callout: none; user-select: none; }
 .delete-btn { color: #ff8a80; border-color: rgba(255, 138, 128, 0.35); }
+
+.account-profile { display: flex; align-items: center; gap: 14px; padding: 6px 2px 14px; }
+.account-profile .muted { font-size: 13px; word-break: break-all; }
+.account-avatar { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; flex: none; }
+.account-initial { display: grid; place-items: center; background: linear-gradient(120deg, #c9a85c, #e8d29a); color: #0b1a33; font-weight: 800; }
+.deleted-list { display: flex; flex-direction: column; gap: 10px; }
+.deleted-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px;
+}
+.deleted-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.deleted-info strong { overflow-wrap: anywhere; }
+.deleted-info .muted { font-size: 13px; }
+.deleted-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .delete-btn:disabled { opacity: 0.35; }
 /* An empty section (only visible in edit mode) is a drop target */
 .note-section .notes-grid:empty { min-height: 56px; border: 1px dashed rgba(201, 168, 92, 0.3); border-radius: 14px; }
@@ -393,26 +407,6 @@ main { padding: 8px 20px calc(env(safe-area-inset-bottom) + 130px); }
   max-width: 420px;
   animation: rise 0.5s both;
 }
-/* Remove sits in its own row below the video, so it never overlaps Google's controls */
-.feed-foot { display: flex; justify-content: flex-end; padding: 10px 4px 0; }
-.remove-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  width: 38px;
-  height: 38px;
-  justify-content: center;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 138, 128, 0.35);
-  background: transparent;
-  color: #ff8a80;
-  font-size: 13px;
-  cursor: pointer;
-  opacity: 0.8;
-}
-.remove-btn:hover, .remove-btn:focus-visible { opacity: 1; }
-.remove-btn svg { width: 16px; height: 16px; }
 .feed-head {
   display: flex;
   align-items: center;
