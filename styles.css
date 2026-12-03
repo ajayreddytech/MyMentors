@@ -343,8 +343,35 @@ main { padding: 8px 20px calc(env(safe-area-inset-bottom) + 130px); }
 }
 .note-card { -webkit-touch-callout: none; user-select: none; }
 .delete-btn { color: #ff8a80; border-color: rgba(255, 138, 128, 0.35); }
-.note-menu-actions { display: flex; flex-direction: column; gap: 10px; }
-.note-menu-actions .btn { width: 100%; }
+/* Long-press dropdown, shown beside the note */
+.note-menu {
+  position: fixed;
+  z-index: 60;
+  width: 230px;
+  padding: 6px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-strong, #0e1a2e);
+  box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.7);
+  animation: menuIn 0.14s ease-out both;
+}
+.note-menu.hidden { display: none; }
+.note-menu button {
+  display: block;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+.note-menu button:hover, .note-menu button:focus-visible { background: rgba(201, 168, 92, 0.12); outline: none; }
+.note-menu button.danger { color: #ff8a80; }
+@keyframes menuIn { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
 .reorder-grid .note-card { cursor: grab; }
 
 .account-profile { display: flex; align-items: center; gap: 14px; padding: 6px 2px 14px; }

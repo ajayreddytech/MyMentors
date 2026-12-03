@@ -604,20 +604,37 @@ $("#edit-notes-btn").addEventListener("click", toggleReorder);
 let pressTimer = null;
 let pressFired = false;
 
-function openNoteMenu(id) {
+// Dropdown beside the pressed note; flips above it when there isn't room below
+function openNoteMenu(id, card) {
   const note = notes.find((n) => n.id === id);
   if (!note) return;
   menuNoteId = id;
-  $("#note-menu-title").textContent = note.title;
-  $("#note-menu-pin").textContent = isPinned(note) ? "Unpin From Reading Now" : "Pin To Reading Now";
-  noteMenu.showModal();
+  $("#note-menu-pin").textContent = isPinned(note) ? "Unpin" : "Pin";
+  noteMenu.classList.remove("hidden");
+  const rect = card.getBoundingClientRect();
+  const menuW = noteMenu.offsetWidth;
+  const menuH = noteMenu.offsetHeight;
+  const left = Math.min(Math.max(8, rect.left + rect.width / 2 - menuW / 2), window.innerWidth - menuW - 8);
+  const below = rect.bottom + 8;
+  const top = below + menuH > window.innerHeight - 8 ? Math.max(8, rect.top - menuH - 8) : below;
+  noteMenu.style.left = `${left}px`;
+  noteMenu.style.top = `${top}px`;
 }
 
-$("#note-menu-close").addEventListener("click", () => noteMenu.close());
+function closeNoteMenu() {
+  noteMenu.classList.add("hidden");
+}
+document.addEventListener("pointerdown", (e) => {
+  if (!noteMenu.classList.contains("hidden") && !noteMenu.contains(e.target)) closeNoteMenu();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeNoteMenu();
+});
+window.addEventListener("scroll", closeNoteMenu, { passive: true });
 
 $("#note-menu-pin").addEventListener("click", async () => {
   const note = notes.find((n) => n.id === menuNoteId);
-  noteMenu.close();
+  closeNoteMenu();
   if (!note) return;
   const pinned = !isPinned(note);
   try {
@@ -630,7 +647,7 @@ $("#note-menu-pin").addEventListener("click", async () => {
 
 $("#note-menu-delete").addEventListener("click", async () => {
   const note = notes.find((n) => n.id === menuNoteId);
-  noteMenu.close();
+  closeNoteMenu();
   if (!note || !confirm(`Move "${note.title}" to Deleted Notes? You Can Restore It From the Account Menu.`)) return;
   try {
     await setDoc(doc(db, "users", user.uid, "notes", note.id), { deletedAt: serverTimestamp() }, { merge: true });
@@ -648,7 +665,7 @@ notesList.addEventListener("pointerdown", (e) => {
   pressTimer = setTimeout(() => {
     pressFired = true;
     navigator.vibrate?.(25);
-    openNoteMenu(card.dataset.id);
+    openNoteMenu(card.dataset.id, card);
   }, 550);
 });
 ["pointerup", "pointerleave", "pointercancel", "pointermove"].forEach((type) =>

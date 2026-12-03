@@ -195,19 +195,11 @@
     </div>
   </dialog>
 
-  <!-- Long-press note menu -->
-  <dialog id="note-menu" aria-labelledby="note-menu-title">
-    <div class="sheet compose">
-      <div class="sheet-head">
-        <h3 id="note-menu-title"></h3>
-        <button class="icon-btn" type="button" id="note-menu-close" aria-label="Close"><span data-icon="close"></span></button>
-      </div>
-      <div class="compose-body note-menu-actions">
-        <button class="btn primary" type="button" id="note-menu-pin">Pin To Reading Now</button>
-        <button class="btn danger" type="button" id="note-menu-delete">Delete</button>
-      </div>
-    </div>
-  </dialog>
+  <!-- Long-press note menu (dropdown beside the note) -->
+  <div id="note-menu" class="note-menu hidden" role="menu">
+    <button type="button" role="menuitem" id="note-menu-pin">Pin</button>
+    <button type="button" role="menuitem" id="note-menu-delete" class="danger">Delete</button>
+  </div>
 
   <!-- Account menu -->
   <dialog id="account-dialog" aria-labelledby="account-heading">
