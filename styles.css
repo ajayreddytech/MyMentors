@@ -349,10 +349,10 @@ main { padding: 8px 20px calc(env(safe-area-inset-bottom) + 130px); }
   z-index: 60;
   width: 230px;
   padding: 6px;
-  border-radius: 14px;
+  border-radius: 16px;
   border: 1px solid var(--border);
-  background: var(--surface-strong, #0e1a2e);
-  box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.7);
+  background: rgba(22, 20, 36, 0.97);
+  box-shadow: 0 24px 50px -12px rgba(0, 0, 0, 0.6);
   animation: menuIn 0.14s ease-out both;
 }
 .note-menu.hidden { display: none; }
@@ -366,6 +366,7 @@ main { padding: 8px 20px calc(env(safe-area-inset-bottom) + 130px); }
   color: var(--text);
   font: inherit;
   font-size: 15px;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
 }
