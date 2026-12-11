@@ -82,6 +82,7 @@
             <h2 class="display">Mentor Notes</h2>
           </div>
           <div class="head-actions">
+            <button id="reorder-notes-btn" class="icon-btn" type="button" title="Reorder Notes" aria-label="Reorder Notes" aria-pressed="false"><span data-icon="reorder"></span></button>
             <label class="icon-btn" for="file-input" title="Upload Notes" aria-label="Upload Notes"><span data-icon="upload"></span></label>
             <input id="file-input" type="file" accept=".txt,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden />
             <button id="new-note-btn" class="icon-btn icon-primary" type="button" title="New Note" aria-label="New Note"><span data-icon="plus"></span></button>
@@ -100,6 +101,7 @@
             <h2 class="display">Mentor Feed</h2>
           </div>
           <div class="head-actions">
+            <button id="feed-edit" class="icon-btn edit-toggle" type="button" title="Edit" aria-label="Edit" aria-pressed="false"><span data-icon="edit"></span></button>
             <label class="icon-btn" for="video-input" title="Upload Videos" aria-label="Upload Videos"><span data-icon="upload"></span></label>
             <input id="video-input" type="file" accept="video/*" multiple hidden />
             <label class="icon-btn" for="qr-input" title="Add From QR Code" aria-label="Add From QR Code"><span data-icon="qr"></span></label>
@@ -122,6 +124,7 @@
             <h2 class="display">Mentor Wisdom</h2>
           </div>
           <div class="head-actions">
+            <button id="wisdom-edit" class="icon-btn edit-toggle" type="button" title="Edit" aria-label="Edit" aria-pressed="false"><span data-icon="edit"></span></button>
             <label class="icon-btn" for="qr-input" title="Add From QR Code" aria-label="Add From QR Code"><span data-icon="qr"></span></label>
             <input id="qr-input" type="file" accept="image/*" multiple hidden />
             <button id="wisdom-bulk-open" class="icon-btn" type="button" title="Paste Many Links" aria-label="Paste Many Links"><span data-icon="link"></span></button>
@@ -212,6 +215,26 @@
         <button class="icon-btn" type="button" id="account-close" aria-label="Close"><span data-icon="close"></span></button>
       </div>
       <div id="account-body" class="compose-body"></div>
+    </div>
+  </dialog>
+
+  <!-- Shared Instagram or Drive link: choose Mentor Feed or Mentor Wisdom -->
+  <dialog id="share-dialog" aria-labelledby="share-heading">
+    <div class="sheet compose">
+      <div class="sheet-head">
+        <h3 id="share-heading">Save To…</h3>
+        <button class="icon-btn" type="button" id="share-close" aria-label="Close"><span data-icon="close"></span></button>
+      </div>
+      <div class="compose-body">
+        <p id="share-hint" class="muted hint"></p>
+        <div class="share-choices">
+          <button class="btn primary" type="button" data-share-to="feed"><span data-icon="feed"></span> Mentor Feed</button>
+          <button class="btn primary" type="button" data-share-to="wisdom"><span data-icon="bulb"></span> Mentor Wisdom</button>
+        </div>
+        <div class="compose-actions">
+          <button class="btn ghost" type="button" id="share-cancel">Cancel</button>
+        </div>
+      </div>
     </div>
   </dialog>
 

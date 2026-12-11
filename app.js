@@ -46,6 +46,7 @@ const ICONS = {
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>',
   palette: '<circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 1 0 0 20c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4c3 0 5.6-2.5 5.6-5.5C22.5 6 18 2 12 2z"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  reorder: '<path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/>',
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   chevron: '<path d="M9 6l6 6-6 6"/>',
@@ -388,12 +389,16 @@ function noteMatches(note, parsed) {
 // Pinned notes are "Reading Now"; everything else is "All Notes". New notes are pinned.
 const isPinned = (n) => n.pinned === true;
 
-// Soft pastel colours, picked at random but fixed per note (same colour every time it's opened)
+// Soft pastel colours. Each note's colour is set by its place in the list as it's shown, so the same
+// colour never sits next to another. Stepping by 3 through 7 colours never lands on the same colour twice in a row.
 const PASTELS = ["#f6b6c8", "#a8d8ff", "#b7e4c7", "#ffd9a0", "#d4bfff", "#fff0a0", "#9ff0e4"];
+const tintOf = new Map();
+function assignTints(shownNotes) {
+  tintOf.clear();
+  shownNotes.forEach((n, i) => tintOf.set(n.id, PASTELS[(i * 3) % PASTELS.length]));
+}
 function pastelFor(id) {
-  let h = 0;
-  for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return PASTELS[h % PASTELS.length];
+  return tintOf.get(id) ?? PASTELS[0];
 }
 
 function noteCard(n, i) {
@@ -444,9 +449,15 @@ function snippetHtml(id, text, ranges, r, k) {
   return `<button type="button" class="snippet" data-id="${esc(id)}" data-hit="${k}">${from > 0 ? "…" : ""}${html.replace(/\s+/g, " ")}${to < text.length ? "…" : ""}</button>`;
 }
 
+// Matching titles come first, then notes that match only inside their text
 function renderResults(parsed) {
   let hits = 0;
-  const cards = [];
+  const titled = [];
+  const inText = [];
+  // Colours follow the order shown: title matches first, then the rest
+  const matched = sortedNotes().filter((n) => noteMatches(n, parsed));
+  const isTitled = (n) => hitRanges(tokenize(n.title || ""), parsed).length > 0;
+  assignTints([...matched.filter(isTitled), ...matched.filter((n) => !isTitled(n))]);
   for (const n of sortedNotes()) {
     if (!noteMatches(n, parsed)) continue;
     const text = n.content || "";
@@ -454,15 +465,20 @@ function renderResults(parsed) {
     const contentRanges = hitRanges(tokenize(text), parsed);
     hits += titleRanges.length + contentRanges.length;
     const snippets = contentRanges.map((r, k) => snippetHtml(n.id, text, contentRanges, r, k)).join("");
-    cards.push(`
+    const card = `
       <article class="card note-card result-card" tabindex="0" role="button" data-id="${esc(n.id)}" style="--tint:${pastelFor(n.id)}">
         <h3>${markRanges(n.title || "", titleRanges)}</h3>
         ${snippets ? `<div class="snippets">${snippets}</div>` : ""}
-      </article>`);
+      </article>`;
+    (titleRanges.length ? titled : inText).push(card);
   }
-  const noteCount = cards.length;
+  const noteCount = titled.length + inText.length;
+  const group = (heading, cards) =>
+    cards.length
+      ? `<section class="note-section"><h3 class="section-label">${heading}</h3><div class="notes-grid">${cards.join("")}</div></section>`
+      : "";
   $("#notes-list").innerHTML = noteCount
-    ? `<p class="result-count">${hits} ${hits === 1 ? "match" : "matches"} in ${noteCount} ${noteCount === 1 ? "note" : "notes"}</p>${cards.join("")}`
+    ? `<p class="result-count">${hits} ${hits === 1 ? "match" : "matches"} in ${noteCount} ${noteCount === 1 ? "note" : "notes"}</p>${group("Matching Titles", titled)}${group("Inside Notes", inText)}`
     : "";
   const empty = $("#notes-empty");
   empty.classList.toggle("hidden", noteCount > 0);
@@ -470,13 +486,16 @@ function renderResults(parsed) {
 }
 
 function renderNotes() {
-  const parsed = parseSearch($("#note-search").value);
+  if (drag) return; // a note is being dragged; the list is redrawn when it's dropped
   $("#notes-count").textContent = sortedNotes().length;
+  if (reordering) return renderReorder();
+  const parsed = parseSearch($("#note-search").value);
   if (parsed.phrases.length || parsed.terms.length) return renderResults(parsed);
 
   const list = sortedNotes();
   const reading = list.filter(isPinned);
   const others = list.filter((n) => !isPinned(n));
+  assignTints([...reading, ...others]);
   $("#notes-list").innerHTML =
     (reading.length ? noteSection("Reading Now", "reading", reading) : "") +
     (others.length ? noteSection("All Notes", "all", others) : "");
@@ -671,9 +690,143 @@ let menuNoteId = null;
 const notesList = $("#notes-list");
 const noteMenu = $("#note-menu");
 
-/* Long press a note to open its menu: Pin / Unpin, or Delete */
-let pressTimer = null;
-let pressFired = false;
+/* Mentor Notes. Press and hold a note for its Pin / Delete menu. Reorder mode (the reorder button) is for moving notes:
+   drag each note by its grip, then tap Done to save the new order. */
+const MENU_MS = 550;
+const SLOP = 10; // px a finger may wander before a press counts as scrolling
+let press = null; // a note held for the menu: { card, id, x, y, timer }
+let drag = null; // a note being dragged in reorder mode: { card, grid, offX, offY, lastX, lastY, raf }
+let pressFired = false; // swallows the click that follows a menu
+let reordering = false;
+
+const noteIdsIn = (grid) => [...grid.querySelectorAll(".note-card")].map((c) => c.dataset.id);
+
+function cancelPress() {
+  if (!press) return;
+  clearTimeout(press.timer);
+  press = null;
+}
+
+function menuFromHold() {
+  if (!press) return;
+  const { card, id } = press;
+  press = null;
+  pressFired = true;
+  navigator.vibrate?.(25);
+  openNoteMenu(id, card);
+}
+
+function startDrag(e, card) {
+  const r = card.getBoundingClientRect();
+  drag = {
+    card,
+    grid: card.parentElement,
+    offX: e.clientX - r.left,
+    offY: e.clientY - r.top,
+    lastX: e.clientX,
+    lastY: e.clientY,
+    raf: 0,
+  };
+  card.classList.add("is-dragging");
+  navigator.vibrate?.(12);
+  autoScroll();
+}
+
+// Near the top or bottom of the screen, the page scrolls while a note is held there
+function autoScroll() {
+  if (!drag) return;
+  const EDGE = 96;
+  const { lastY } = drag;
+  let dy = 0;
+  if (lastY < EDGE) dy = -Math.ceil((EDGE - lastY) / 5);
+  else if (lastY > innerHeight - EDGE) dy = Math.ceil((lastY - (innerHeight - EDGE)) / 5);
+  if (dy) {
+    window.scrollBy(0, dy);
+    dragTo(drag.lastX, drag.lastY);
+  }
+  drag.raf = requestAnimationFrame(autoScroll);
+}
+
+// The held note follows the finger. Its slot is the place its centre has reached among the other notes.
+function dragTo(x, y) {
+  const { card, grid } = drag;
+  drag.lastX = x;
+  drag.lastY = y;
+  card.style.display = "none"; // measure the other notes as if this one weren't there, so the slot can't flicker
+  const others = [...grid.querySelectorAll(".note-card")].filter((c) => c !== card);
+  let k = others.findIndex((c) => {
+    const r = c.getBoundingClientRect();
+    return r.top + r.height / 2 > y;
+  });
+  card.style.display = "";
+  if (k === -1) k = others.length;
+  const want = others[k] ?? null;
+  if (want !== card.nextElementSibling) grid.insertBefore(card, want);
+
+  card.style.transform = "";
+  const r = card.getBoundingClientRect();
+  card.style.transform = `translate(${x - drag.offX - r.left}px, ${y - drag.offY - r.top}px)`;
+}
+
+function endDrag() {
+  if (!drag) return;
+  cancelAnimationFrame(drag.raf);
+  drag.card.classList.remove("is-dragging");
+  drag.card.style.transform = "";
+  drag = null;
+}
+
+// Reorder mode: one flat list of every note, in its current order
+const reorderCard = (n) => `
+      <article class="card note-card reorder-card" data-id="${esc(n.id)}" style="--tint:${pastelFor(n.id)}">
+        <span class="grip" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.7"/><circle cx="15" cy="6" r="1.7"/><circle cx="9" cy="12" r="1.7"/><circle cx="15" cy="12" r="1.7"/><circle cx="9" cy="18" r="1.7"/><circle cx="15" cy="18" r="1.7"/></svg></span>
+        <h3>${esc(n.title)}</h3>
+      </article>`;
+
+function renderReorder() {
+  const list = sortedNotes();
+  assignTints(list);
+  $("#notes-list").innerHTML = `<p class="result-count">Drag Each Note by Its Grip. Tap Reorder When You're Done.</p><div class="notes-grid reorder-grid">${list.map(reorderCard).join("")}</div>`;
+  $("#notes-empty").classList.add("hidden");
+}
+
+// Saves the order from reorder mode. Each note's `order` is its position in the list.
+function saveOrder(ids) {
+  const byId = new Map(sortedNotes().map((n) => [n.id, n]));
+  const batch = writeBatch(db);
+  let changed = 0;
+  ids.forEach((id, i) => {
+    const note = byId.get(id);
+    if (!note || note.order === i) return;
+    note.order = i; // show the new order at once, before the server confirms it
+    batch.set(doc(db, "users", user.uid, "notes", id), { order: i }, { merge: true });
+    changed++;
+  });
+  if (changed) batch.commit().catch((err) => toast(`Couldn't Save Order: ${err.message}`));
+}
+
+const reorderBtn = $("#reorder-notes-btn");
+function setReordering(on) {
+  reordering = on;
+  $("#note-search").disabled = on;
+  if (on) $("#note-search").value = "";
+  reorderBtn.classList.toggle("is-on", on);
+  reorderBtn.title = on ? "Done Reordering" : "Reorder Notes";
+  reorderBtn.setAttribute("aria-label", reorderBtn.title);
+  reorderBtn.setAttribute("aria-pressed", String(on));
+}
+reorderBtn.addEventListener("click", () => {
+  if (!reordering) {
+    setReordering(true);
+    renderNotes();
+    return;
+  }
+  endDrag();
+  setReordering(false);
+  saveOrder(noteIdsIn($("#notes-list .reorder-grid")));
+  renderNotes();
+});
+
 
 // Dropdown beside the pressed note; flips above it when there isn't room below
 function openNoteMenu(id, card) {
@@ -729,18 +882,40 @@ $("#note-menu-delete").addEventListener("click", async () => {
 });
 
 notesList.addEventListener("pointerdown", (e) => {
+  if (reordering) {
+    const card = e.target.closest(".grip")?.closest(".note-card");
+    if (!card) return;
+    e.preventDefault();
+    startDrag(e, card);
+    return;
+  }
   const card = e.target.closest(".note-card");
-  if (!card) return;
+  if (!card || (e.pointerType === "mouse" && e.button !== 0)) return;
+  cancelPress();
   pressFired = false;
-  clearTimeout(pressTimer);
-  pressTimer = setTimeout(() => {
-    pressFired = true;
-    navigator.vibrate?.(25);
-    openNoteMenu(card.dataset.id, card);
-  }, 550);
+  press = { card, id: card.dataset.id, x: e.clientX, y: e.clientY, timer: setTimeout(menuFromHold, MENU_MS) };
 });
-["pointerup", "pointerleave", "pointercancel", "pointermove"].forEach((type) =>
-  notesList.addEventListener(type, () => clearTimeout(pressTimer)),
+document.addEventListener("pointermove", (e) => {
+  if (drag) {
+    drag.moved = true;
+    dragTo(e.clientX, e.clientY);
+  } else if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > SLOP) {
+    cancelPress(); // moving early is scrolling, not a hold
+  }
+});
+const finishPointer = () => {
+  cancelPress();
+  endDrag();
+};
+document.addEventListener("pointerup", finishPointer);
+document.addEventListener("pointercancel", finishPointer);
+// While a note is being dragged, the page must not scroll under the finger
+document.addEventListener(
+  "touchmove",
+  (e) => {
+    if (drag) e.preventDefault();
+  },
+  { passive: false },
 );
 notesList.addEventListener("contextmenu", (e) => {
   if (e.target.closest(".note-card")) e.preventDefault();
@@ -751,6 +926,7 @@ notesList.addEventListener("click", (e) => {
     pressFired = false;
     return;
   }
+  if (reordering) return; // in reorder mode a tap doesn't open the note
   const snip = e.target.closest(".snippet");
   const card = e.target.closest(".note-card");
   if (!snip && !card) return;
@@ -863,11 +1039,12 @@ function openReader(id, opts = {}) {
   if (currentNote.html) body.innerHTML = sanitizeNoteHtml(currentNote.html);
   else body.innerHTML = textToParagraphs(currentNote.content || ""); // older notes: rebuild paragraphs from text
   body.scrollTop = 0;
-  readerEditing = false;
-  body.contentEditable = "false";
-  body.classList.remove("is-editing");
-  readerTitle.contentEditable = "false";
-  readerTitle.classList.remove("is-editing");
+  // The note is editable while it's open: a tap puts the cursor exactly where it was tapped, and the keyboard opens there
+  readerEditing = true;
+  body.contentEditable = "true";
+  body.classList.add("is-editing");
+  readerTitle.contentEditable = "true";
+  readerTitle.classList.add("is-editing");
   applyReaderSize();
   applyReadingTheme(readingTheme);
   $("#reader").showModal();
@@ -900,15 +1077,6 @@ let readerEditing = false;
 
 const readerTitle = $("#reader-title");
 
-function startReaderEdit() {
-  readerEditing = true;
-  readerBody.contentEditable = "true";
-  readerBody.classList.add("is-editing");
-  readerTitle.contentEditable = "true";
-  readerTitle.classList.add("is-editing");
-  readerBody.focus();
-}
-
 async function finishReaderEdit() {
   if (!readerEditing) return;
   readerEditing = false;
@@ -936,22 +1104,10 @@ async function finishReaderEdit() {
   }
 }
 
-// Tapping the title also starts editing
-readerTitle.addEventListener("click", () => {
-  if (!readerEditing) startReaderEdit();
-});
-
-// Tapping or clicking the text starts editing, with the cursor where you tapped
+// Links in an editable note don't open by themselves, so a tapped link pill opens here
 readerBody.addEventListener("click", (e) => {
-  if (readerEditing) return;
-  if (e.target.closest("a")) return; // a tapped link opens; it doesn't start editing
-  startReaderEdit();
-  const range = document.caretRangeFromPoint?.(e.clientX, e.clientY);
-  if (range) {
-    const sel = window.getSelection();
-    sel.removeAllRanges();
-    sel.addRange(range);
-  }
+  const link = e.target.closest("a[href]");
+  if (link) window.open(link.href, "_blank", "noopener,noreferrer");
 });
 
 async function closeReader() {
@@ -988,19 +1144,90 @@ $("#compose-form").addEventListener("submit", async (e) => {
   toast("Note Saved");
 });
 
+/* ============ Dictation: spoken punctuation ============
+   Dictating into a note with the keyboard's microphone: the words for punctuation become the symbols.
+   "comma" gives ",", and "double quotes" gives a quotation mark. Works in note titles and note text. */
+const SPOKEN_RE =
+  /(\s*)\b(full stop|period|comma|semi ?colon|colon|exclamation (?:mark|point)|question mark|hyphen|apostrophe|double quotes?|single quotes?)(\s*)$/i;
+const SPOKEN_SYMBOLS = [
+  [/^(?:full stop|period)$/i, "."],
+  [/^comma$/i, ","],
+  [/^semi ?colon$/i, ";"],
+  [/^colon$/i, ":"],
+  [/^exclamation/i, "!"],
+  [/^question mark$/i, "?"],
+  [/^hyphen$/i, "-"],
+  [/^apostrophe$/i, "'"],
+];
+
+// For a spoken phrase at the end of `before` (the text up to the cursor): where it starts, and what to put in its place
+function spokenReplacement(before) {
+  const m = before.match(SPOKEN_RE);
+  if (!m) return null;
+  const [all, lead, word, trail] = m;
+  const start = before.length - all.length;
+  const head = before.slice(0, start);
+  let symbol;
+  let opening = false;
+  if (/^double quotes?$/i.test(word)) {
+    symbol = '"';
+    opening = (head.match(/"/g) || []).length % 2 === 0; // an odd count means a quote is already open
+  } else if (/^single quotes?$/i.test(word)) {
+    symbol = "'";
+    opening = (head.match(/(?:^|\s)'/g) || []).length % 2 === 0;
+  } else {
+    symbol = SPOKEN_SYMBOLS.find(([re]) => re.test(word))[1];
+  }
+  // An opening quote keeps the space before it; other symbols and closing quotes sit right against the word before them
+  return { start, text: (opening ? lead : "") + symbol + trail };
+}
+
+// Swaps a spoken phrase just typed at the cursor for its symbol (inputs, text areas and editable text)
+function convertSpokenIn(el) {
+  if (el.matches("input, textarea")) {
+    const pos = el.selectionEnd;
+    const hit = spokenReplacement(el.value.slice(0, pos));
+    if (hit) el.setRangeText(hit.text, hit.start, pos, "end");
+    return;
+  }
+  const sel = window.getSelection();
+  if (!sel.rangeCount || !sel.isCollapsed) return;
+  const node = sel.anchorNode;
+  if (node?.nodeType !== Node.TEXT_NODE || !el.contains(node)) return;
+  const pos = sel.anchorOffset;
+  const hit = spokenReplacement(node.data.slice(0, pos));
+  if (!hit) return;
+  node.replaceData(hit.start, pos - hit.start, hit.text);
+  const caret = document.createRange();
+  caret.setStart(node, hit.start + hit.text.length);
+  caret.collapse(true);
+  sel.removeAllRanges();
+  sel.addRange(caret);
+}
+
+document.addEventListener("input", (e) => {
+  if (e.isComposing) return; // leave the keyboard's word in progress alone
+  if (e.target.matches?.("#compose-title, #compose-content, #reader-title, #reader-body")) convertSpokenIn(e.target);
+});
+
 /* ============ Feed ============ */
 const FEED_EMPTY = `<p>Your Feed Is Empty.</p><p>Share An Instagram Post Or Reel To <strong>My Mentors</strong>, Or Paste Its Link Above.</p>`;
 const WISDOM_EMPTY = `<p>No Saved Posts Yet.</p><p>Add From A QR Code Photo, Or Use <strong>Paste Many Links</strong>.</p>`;
 
+// Edit mode is on per section: each card then gets a button to move it to the other section
+const editMode = { feed: false, wisdom: false };
+const OTHER = { feed: "wisdom", wisdom: "feed" };
+const MOVE_LABEL = { feed: "Move To Mentor Wisdom", wisdom: "Move To Mentor Feed" };
+
 function renderFeed() {
-  renderList(feed, "#feed-list", "#feed-empty", FEED_EMPTY);
+  renderList(feed, "#feed-list", "#feed-empty", FEED_EMPTY, "feed");
 }
 
 function renderWisdom() {
-  renderList(wisdom, "#wisdom-list", "#wisdom-empty", WISDOM_EMPTY);
+  renderList(wisdom, "#wisdom-list", "#wisdom-empty", WISDOM_EMPTY, "wisdom");
 }
 
-function renderList(items, listSel, emptySel, emptyHtml) {
+function renderList(items, listSel, emptySel, emptyHtml, name) {
   $(listSel).innerHTML = items
     .map((f, i) => {
       // Instagram embeds are cropped to the video itself (see .embed iframe in styles.css)
@@ -1013,9 +1240,13 @@ function renderList(items, listSel, emptySel, emptyHtml) {
               <iframe src="${esc(f.embed)}" title="Instagram ${esc(LABEL[f.kind] || "Post")}" loading="${i < 4 ? "eager" : "lazy"}"
                 allow="encrypted-media; fullscreen; clipboard-write; autoplay" allowfullscreen scrolling="no"></iframe>
             </div>`;
+      const moveBar = editMode[name]
+        ? `<div class="feed-foot"><button class="btn ghost" type="button" data-move="${esc(f.id)}">${MOVE_LABEL[name]}</button></div>`
+        : "";
       return `
       <article class="feed-card" style="animation-delay:${Math.min(i, 10) * 60}ms">
         ${media}
+        ${moveBar}
       </article>`;
     })
     .join("");
@@ -1034,14 +1265,48 @@ async function saveFeedItem(item, caption = "") {
 }
 
 /* Mentor Wisdom: saved posts from QR photos and bulk paste, kept out of the Feed */
-async function saveWisdomItem(item) {
-  await setDoc(
-    doc(db, "users", user.uid, "wisdom", item.id),
-    { kind: item.kind, url: item.url, embed: item.embed, createdAt: serverTimestamp() },
-    { merge: true },
-  );
+async function saveWisdomItem(item, caption = "") {
+  const data = { kind: item.kind, url: item.url, embed: item.embed, createdAt: serverTimestamp() };
+  if (caption) data.caption = caption;
+  await setDoc(doc(db, "users", user.uid, "wisdom", item.id), data, { merge: true });
   toast(`Saved To Mentor Wisdom (${LABEL[item.kind]})`);
 }
+
+/* Edit mode: move a saved item between Mentor Feed and Mentor Wisdom. Both writes go in one batch,
+   so the item is never in both places or in neither. Its date and any caption move with it. */
+async function moveItem(id, from) {
+  const to = OTHER[from];
+  const item = (from === "feed" ? feed : wisdom).find((f) => f.id === id);
+  if (!item) return;
+  const { id: _id, ...data } = item;
+  const batch = writeBatch(db);
+  batch.set(doc(db, "users", user.uid, to, id), data);
+  batch.delete(doc(db, "users", user.uid, from, id));
+  try {
+    await batch.commit();
+    toast(to === "wisdom" ? "Moved To Mentor Wisdom" : "Moved To Your Feed");
+  } catch (err) {
+    toast(`Couldn't Move: ${err.message}`);
+  }
+}
+
+["feed", "wisdom"].forEach((name) => {
+  $(`#${name}-list`).addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-move]");
+    if (btn) moveItem(btn.dataset.move, name);
+  });
+  $(`#${name}-edit`).addEventListener("click", () => {
+    editMode[name] = !editMode[name];
+    $(`#view-${name}`).classList.toggle("is-editing", editMode[name]);
+    const btn = $(`#${name}-edit`);
+    btn.classList.toggle("is-on", editMode[name]);
+    btn.title = editMode[name] ? "Done Editing" : "Edit";
+    btn.setAttribute("aria-label", btn.title);
+    btn.setAttribute("aria-pressed", String(editMode[name]));
+    if (name === "feed") renderFeed();
+    else renderWisdom();
+  });
+});
 
 /* Uploaded videos: file goes to Firebase Storage, feed entry keeps its URL */
 async function uploadVideo(blob, name) {
@@ -1188,6 +1453,26 @@ function setView(name) {
 $$(".dock-btn").forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
 setView("notes"); // always open on Mentor Notes
 
+/* Shared Instagram or Drive link: ask whether it goes to Mentor Feed or Mentor Wisdom. Resolves to "feed", "wisdom" or null (cancelled). */
+let shareResolve = null;
+function askDestination(kind) {
+  $("#share-hint").textContent = `Where Should This ${LABEL[kind]} Go?`;
+  $("#share-dialog").showModal();
+  return new Promise((resolve) => (shareResolve = resolve));
+}
+function closeShare(choice) {
+  const resolve = shareResolve;
+  shareResolve = null;
+  if ($("#share-dialog").open) $("#share-dialog").close();
+  resolve?.(choice);
+}
+$("#share-dialog").addEventListener("click", (e) => {
+  const pick = e.target.closest("[data-share-to]");
+  if (pick) closeShare(pick.dataset.shareTo);
+  else if (e.target.closest("#share-cancel, #share-close")) closeShare(null);
+});
+$("#share-dialog").addEventListener("close", () => closeShare(null));
+
 /* ============ Shared-To-App Inbox (Android Share Sheet) ============ */
 // The service worker stores anything shared to the app in this cache.
 const SHARE_CACHE = "mymentors-share-inbox";
@@ -1221,8 +1506,14 @@ async function processShareInbox() {
     if (raw) {
       const ig = parseInstagram(raw) || parseDrive(raw);
       if (ig) {
-        await saveFeedItem(ig, captionFrom(raw));
-        setView("feed");
+        const where = await askDestination(ig.kind);
+        if (where === "wisdom") {
+          await saveWisdomItem(ig, captionFrom(raw));
+          setView("wisdom");
+        } else if (where === "feed") {
+          await saveFeedItem(ig, captionFrom(raw));
+          setView("feed");
+        } else toast("Not Saved. Share It Again to Save It.");
       } else if (!texts.length && !videos.length && !docs.length) {
         const firstLine = raw.split("\n")[0].slice(0, 80);
         await saveNote({ title: firstLine || "Shared Note", content: raw });

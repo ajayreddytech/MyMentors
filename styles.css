@@ -495,8 +495,41 @@ mark.hit.current { background: var(--a2); color: var(--on-accent); box-shadow: 0
 .delete-btn:disabled { opacity: 0.35; }
 /* An empty section (only visible in edit mode) is a drop target */
 .note-section .notes-grid:empty { min-height: 56px; border: 1px dashed rgba(201, 168, 92, 0.3); border-radius: 14px; }
-.sortable-ghost { opacity: 0.35; }
-.sortable-chosen { transform: scale(1.02); box-shadow: 0 18px 40px -16px var(--a2); }
+/* Reorder mode: each note shows a grip on its left; drag the grip to move the note */
+.reorder-card { grid-template-columns: auto minmax(0, 1fr); cursor: default; }
+.reorder-card:hover, .reorder-card:focus-visible { transform: none; }
+.grip {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 44px;
+  margin-left: -8px;
+  color: var(--a2);
+  cursor: grab;
+  touch-action: none; /* so a finger on the grip drags the note instead of scrolling the page */
+  -webkit-user-select: none;
+  user-select: none;
+}
+.grip svg { width: 22px; height: 22px; fill: currentColor; }
+.grip:active { cursor: grabbing; }
+.icon-btn.is-on { color: var(--a2); box-shadow: 0 0 0 1px var(--a2) inset; }
+
+/* A note held for dragging: it follows the finger and lifts off the list */
+.note-card.is-dragging {
+  z-index: 40;
+  scale: 1.03;
+  transition: none;
+  pointer-events: none;
+  cursor: grabbing;
+  border-color: var(--a2);
+  box-shadow: 0 22px 48px -14px #000, 0 0 0 1px var(--a2) inset;
+}
+/* Edit mode (Mentor Feed and Mentor Wisdom): only Done shows in the header, and the move buttons appear on each card */
+.view.is-editing .head-actions > :not(.edit-toggle) { display: none; }
+.view.is-editing .add-link { display: none; }
+.view.is-editing .feed-foot { justify-content: center; }
+.share-choices { display: flex; flex-direction: column; gap: 10px; }
+.share-choices .btn { width: 100%; justify-content: center; }
 .edit-bar {
   position: fixed;
   left: 50%;
