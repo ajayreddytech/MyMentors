@@ -294,6 +294,7 @@ function startListeners(uid) {
       $("#notes-count").textContent = sortedNotes().length;
       renderNotes();
       if (accountDialog.open) renderAccount();
+      tidyOlderNotes();
     },
     (err) => toast(`Notes Sync: ${err.message}`),
   );
@@ -512,16 +513,187 @@ function renderNotes() {
 // First letter of each word in capitals ("my first note" -> "My First Note")
 const titleCase = (s) => String(s).replace(/(^|\s)(\p{Ll})/gu, (_, space, ch) => space + ch.toUpperCase());
 
+/* ============ Tidy Note Text ============
+   Tidies the text of every note: a capital letter at the start of each sentence, a lone "i" as "I",
+   a space after each comma, no space before punctuation, and a full stop at the end of a sentence-like line
+   (six or more words). Question and exclamation marks are never added. Links and addresses are left alone.
+   Runs on every save, and once over older notes in the background. */
+const isUrlToken = (t) => /:\/\/|^www\.|@/i.test(t);
+const TIDY_VERSION = 2; // bump when the rules change, so notes are tidied again
+
+// Contractions typed without an apostrophe ("dont" -> "don't"), kept to forms that are never anything else
+const CONTRACTIONS = {
+  dont: "don't", doesnt: "doesn't", didnt: "didn't", cant: "can't", wont: "won't", isnt: "isn't", arent: "aren't",
+  wasnt: "wasn't", werent: "weren't", havent: "haven't", hasnt: "hasn't", hadnt: "hadn't", couldnt: "couldn't",
+  shouldnt: "shouldn't", wouldnt: "wouldn't", im: "I'm", ive: "I've", youre: "you're", theyre: "they're", weve: "we've",
+  youve: "you've", theyve: "they've", youll: "you'll", theyll: "they'll", thats: "that's", whats: "what's",
+  lets: "let's", theres: "there's", heres: "here's", shes: "she's", hes: "he's",
+};
+const CONTRACTION_RE = new RegExp(`\\b(${Object.keys(CONTRACTIONS).join("|")})\\b`, "gi");
+
+// Common pairs that take a hyphen when used together
+const HYPHENATED = [
+  ["well known", "well-known"], ["well being", "well-being"], ["self esteem", "self-esteem"],
+  ["self confidence", "self-confidence"], ["self discipline", "self-discipline"], ["self worth", "self-worth"],
+  ["long term", "long-term"], ["short term", "short-term"], ["full time", "full-time"], ["part time", "part-time"],
+  ["day to day", "day-to-day"], ["step by step", "step-by-step"], ["face to face", "face-to-face"],
+  ["up to date", "up-to-date"], ["state of the art", "state-of-the-art"], ["so called", "so-called"],
+  ["high quality", "high-quality"], ["low cost", "low-cost"], ["time consuming", "time-consuming"],
+  ["cost effective", "cost-effective"], ["co founder", "co-founder"], ["first class", "first-class"],
+].map(([from, to]) => [new RegExp(`\\b${from.replace(/ /g, "\\s+")}\\b`, "gi"), to]);
+
+// Keeps the capital of the word it replaces ("Dont" -> "Don't")
+const matchCase = (src, repl) => (src[0] !== src[0].toLowerCase() ? repl[0].toUpperCase() + repl.slice(1) : repl);
+
+// Word-level fixes: apostrophes, hyphens, and a question mark for a question that already ends in a full stop.
+// Addresses are left exactly as they are.
+function fixWords(text) {
+  return text
+    .split(/(\S*(?::\/\/|www\.)\S*)/i)
+    .map((part, i) => {
+      if (i % 2) return part;
+      let t = part.replace(CONTRACTION_RE, (m) => matchCase(m, CONTRACTIONS[m.toLowerCase()]));
+      for (const [re, to] of HYPHENATED) t = t.replace(re, (m) => matchCase(m, to));
+      // "What is it." or "Are you ready." at the start of a sentence become questions
+      t = t.replace(
+        /(^|[.!?\n]\s+)((?:what|where|when|why|how|who|which)\s+(?:is|are|was|were|do|does|did|can|could|will|would|should|have|has|had|am)\b[^.!?\n]*)\./gi,
+        "$1$2?",
+      );
+      t = t.replace(
+        /(^|[.!?\n]\s+)((?:is|are|was|were|do|does|did|can|could|will|would|should|have|has|had|am)\s+(?:i|you|we|they|he|she|it|this|that|there)\b[^.!?\n]*)\./gi,
+        "$1$2?",
+      );
+      return t;
+    })
+    .join("");
+}
+
+// Tidies one piece of text. `st` carries the state across pieces of the same note (and the same paragraph).
+function tidyRun(text, st) {
+  const s = text.replace(/[ \t]+/g, " ").replace(/ ([,.;:!?])/g, "$1");
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    const wordStart = i === 0 ? st.afterSpace : /\s/.test(s[i - 1]);
+    if (wordStart && /\S/.test(c) && !st.skip) {
+      const token = s.slice(i).match(/^\S+/)[0];
+      if (isUrlToken(token)) st.skip = token.length; // addresses are copied exactly
+    }
+    if (st.skip) {
+      out += c;
+      st.skip--;
+      continue;
+    }
+    if (c === "\n") {
+      st.capNext = true;
+      out += c;
+      continue;
+    }
+    if (c === "." || c === "!" || c === "?") {
+      out += c;
+      st.capNext = i + 1 >= s.length || /\s/.test(s[i + 1]);
+      continue;
+    }
+    if (c === "," && /\p{L}/u.test(s[i + 1] ?? "")) {
+      out += ", ";
+      continue;
+    }
+    if (st.capNext && /\p{Ll}/u.test(c)) {
+      out += c.toUpperCase();
+      st.capNext = false;
+      continue;
+    }
+    if (/\S/.test(c)) st.capNext = false;
+    out += c;
+  }
+  if (s.length) st.afterSpace = /\s/.test(s[s.length - 1]);
+  return out.replace(/(^|\s)i(?=\s|$|[.,;:!?'])/g, "$1I");
+}
+
+// Adds a full stop to a sentence-like line (six or more words, not ending in a link or punctuation)
+function fullStopLine(line) {
+  const t = line.trimEnd();
+  const words = t.trim().split(/\s+/);
+  const endsOk = /[\p{L}\p{N})]$/u.test(t) && !isUrlToken(words[words.length - 1]);
+  return words.length >= 6 && endsOk ? `${t}.` : line;
+}
+
+function tidyPlain(text) {
+  const st = { capNext: true, afterSpace: true, skip: 0 };
+  return tidyRun(fixWords(text), st).split("\n").map((line) => fullStopLine(line.replace(/^[ \t]+/, ""))).join("\n");
+}
+
+// Each paragraph is tidied on its own, with its own sentence start
+function tidyHtml(html) {
+  const body = new DOMParser().parseFromString(`<body>${html}</body>`, "text/html").body;
+  for (const p of body.querySelectorAll("p")) {
+    const st = { capNext: true, afterSpace: true, skip: 0 };
+    const texts = [];
+    const collect = (node) => {
+      for (const ch of node.childNodes) {
+        if (ch.nodeType === Node.TEXT_NODE) texts.push(ch);
+        else if (ch.nodeName !== "IMG") collect(ch);
+      }
+    };
+    collect(p);
+    for (const t of texts) t.data = tidyRun(fixWords(t.data), st);
+    const line = texts.map((t) => t.data).join("");
+    const stopped = fullStopLine(line);
+    if (stopped !== line) {
+      const last = texts.filter((t) => t.data.trim()).pop();
+      if (last) last.data = last.data.trimEnd() + ".";
+    }
+  }
+  return body.innerHTML;
+}
+
+// The tidied version of a note's text (and its rich body, when it has one)
+function tidyNote({ content = "", html }) {
+  if (html) {
+    const tidied = tidyHtml(html);
+    return { html: tidied, content: htmlToText(tidied) };
+  }
+  return { content: tidyPlain(content), html };
+}
+
 async function saveNote({ id = null, title, content, html }) {
+  const tidy = tidyNote({ content, html });
   const payload = {
     title: titleCase((title || "").trim()) || "Untitled Note",
-    content,
+    content: tidy.content,
     updatedAt: serverTimestamp(),
+    tidyVersion: TIDY_VERSION,
   };
-  if (html !== undefined) payload.html = html; // rich note body (pictures), null when there are none
+  if (html !== undefined) payload.html = html ? tidy.html : null; // rich note body (pictures), null when there are none
   const col = collection(db, "users", user.uid, "notes");
   if (id) await setDoc(doc(col, id), payload, { merge: true });
   else await addDoc(col, { ...payload, pinned: true, order: -Date.now(), createdAt: serverTimestamp() }); // new notes start in Reading Now
+}
+
+// Older notes are tidied once, in the background, and marked so they aren't checked again
+let tidying = false;
+async function tidyOlderNotes() {
+  if (tidying || !user) return;
+  const todo = notes.filter((n) => (n.tidyVersion ?? 0) < TIDY_VERSION);
+  if (!todo.length) return;
+  tidying = true;
+  try {
+    for (let i = 0; i < todo.length; i += 400) {
+      const batch = writeBatch(db);
+      for (const n of todo.slice(i, i + 400)) {
+        const tidy = tidyNote({ content: n.content || "", html: n.html || undefined });
+        const update = { tidyVersion: TIDY_VERSION };
+        if (tidy.content !== (n.content || "")) update.content = tidy.content;
+        if (n.html && tidy.html !== n.html) update.html = tidy.html;
+        batch.set(doc(db, "users", user.uid, "notes", n.id), update, { merge: true });
+      }
+      await batch.commit();
+    }
+  } catch (err) {
+    toast(`Couldn't Tidy Notes: ${err.message}`);
+  } finally {
+    tidying = false;
+  }
 }
 
 /* ============ Pictures & Word Files ============ */
