@@ -1,10 +1,11 @@
-const VERSION = "mymentors-v72";
+const VERSION = "mymentors-v80";
 const SHARE_CACHE = "mymentors-share-inbox";
 const SHELL = [
   "/",
   "/index.html",
   "/styles.css",
   "/app.js",
+  "/merge.js",
   "/firebase-config.js",
   "/manifest.webmanifest",
   "/icons/icon-192.png",

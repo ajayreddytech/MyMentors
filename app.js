@@ -1,4 +1,5 @@
 import { firebaseConfig } from "./firebase-config.js";
+import { merge3 } from "./merge.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
   getAuth,
@@ -23,6 +24,7 @@ import {
   orderBy,
   serverTimestamp,
   writeBatch,
+  runTransaction,
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import {
   getStorage,
@@ -48,6 +50,7 @@ const ICONS = {
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   reorder: '<path d="M7 4v16M3 8l4-4 4 4M17 20V4M13 16l4 4 4-4"/>',
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
+  external: '<path d="M14 3h7v7M21 3l-9 9M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   chevron: '<path d="M9 6l6 6-6 6"/>',
   more: '<circle cx="5" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.8" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.8" fill="currentColor" stroke="none"/>',
@@ -55,12 +58,14 @@ const ICONS = {
   link: '<path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+  bicep: '<path d="M12.409 13.017A5 5 0 0 1 22 15c0 3.866-4 7-9 7-4.077 0-8.153-.82-10.371-2.462-.426-.316-.631-.832-.62-1.362C2.118 12.723 2.627 2 10 2a3 3 0 0 1 3 3 2 2 0 0 1-2 2c-1.105 0-1.64-.444-2-1"/><path d="M15 14a5 5 0 0 0-7.584 2"/><path d="M9.964 6.825C8.019 7.977 9.5 13 8 15"/>',
+  creator: '<rect x="3" y="3" width="18" height="14" rx="3"/><circle cx="12" cy="8" r="2.6"/><path d="M7.5 14.5c.7-1.6 2.4-2.5 4.5-2.5s3.8.9 4.5 2.5"/><path d="M9 21h6M12 17v4"/>',
 };
 const icon = (name) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] ?? ""}</svg>`;
 $$("[data-icon]").forEach((el) => (el.innerHTML = icon(el.dataset.icon)));
 
-const LABEL = { post: "Post", reel: "Reel", tv: "IGTV", video: "Video", drive: "Drive Video" };
+const LABEL = { post: "Post", reel: "Reel", tv: "IGTV", video: "Video", drive: "Drive Video", profile: "Profile" };
 const MAX_NOTE_BYTES = 900_000; // Firestore documents are capped at 1 MiB
 
 const toDate = (v) => (v?.toDate ? v.toDate() : v ? new Date(v) : new Date());
@@ -141,6 +146,10 @@ let bulkTarget = "feed"; // which collection the Paste Many Links box writes to
 let unsubNotes = null;
 let unsubFeed = null;
 let unsubWisdom = null;
+let unsubRecall = null;
+let unsubCreators = null;
+let recallItems = []; // the checklist: one entry per note to recall
+let creators = []; // Instagram profiles saved from the share sheet
 let editingNoteId = null;
 let currentNote = null;
 let readerSize = Number(localStorage.getItem("mm-reader-size")) || 17;
@@ -266,6 +275,7 @@ function enterApp(u) {
   }
   startListeners(u.uid);
   processShareInbox();
+  retryPendingEdits();
 }
 
 function leaveApp() {
@@ -281,7 +291,9 @@ function stopListeners() {
   unsubNotes?.();
   unsubFeed?.();
   unsubWisdom?.();
-  unsubNotes = unsubFeed = unsubWisdom = null;
+  unsubRecall?.();
+  unsubCreators?.();
+  unsubNotes = unsubFeed = unsubWisdom = unsubRecall = unsubCreators = null;
 }
 
 function startListeners(uid) {
@@ -295,6 +307,8 @@ function startListeners(uid) {
       renderNotes();
       if (accountDialog.open) renderAccount();
       tidyOlderNotes();
+      applyRemoteToReader();
+      renderRecall();
     },
     (err) => toast(`Notes Sync: ${err.message}`),
   );
@@ -313,6 +327,22 @@ function startListeners(uid) {
       renderWisdom();
     },
     (err) => toast(`Mentor Wisdom Sync: ${err.message}`),
+  );
+  unsubRecall = onSnapshot(
+    collection(db, "users", uid, "recall"),
+    (snap) => {
+      recallItems = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      renderRecall();
+    },
+    (err) => toast(`Recall Sync: ${err.message}`),
+  );
+  unsubCreators = onSnapshot(
+    query(collection(db, "users", uid, "creators"), orderBy("createdAt", "desc")),
+    (snap) => {
+      creators = snap.docs.map((d) => ({ id: d.id, ...d.data(opts) }));
+      renderCreators();
+    },
+    (err) => toast(`Creators Sync: ${err.message}`),
   );
 }
 
@@ -674,7 +704,7 @@ async function saveNote({ id = null, title, content, html }) {
 let tidying = false;
 async function tidyOlderNotes() {
   if (tidying || !user) return;
-  const todo = notes.filter((n) => (n.tidyVersion ?? 0) < TIDY_VERSION);
+  const todo = notes.filter((n) => (n.tidyVersion ?? 0) < TIDY_VERSION && n.id !== live?.id); // never the note being edited
   if (!todo.length) return;
   tidying = true;
   try {
@@ -1206,20 +1236,24 @@ $("#hit-next").addEventListener("click", () => hitCount && setHit((hitIndex + 1)
 function openReader(id, opts = {}) {
   currentNote = notes.find((n) => n.id === id);
   if (!currentNote) return;
-  $("#reader-title").textContent = currentNote.title;
   const body = $("#reader-body");
-  if (currentNote.html) body.innerHTML = sanitizeNoteHtml(currentNote.html);
-  else body.innerHTML = textToParagraphs(currentNote.content || ""); // older notes: rebuild paragraphs from text
+  // Edits from an earlier visit that never reached the server are shown again, not lost
+  const unsent = pendingEdits()[id];
+  $("#reader-title").textContent = unsent ? unsent.local.title : currentNote.title;
+  body.innerHTML = unsent ? unsent.local.html : bodyHtmlOf(currentNote);
   body.scrollTop = 0;
-  // The note is editable while it's open: a tap puts the cursor exactly where it was tapped, and the keyboard opens there
-  readerEditing = true;
-  body.contentEditable = "true";
-  body.classList.add("is-editing");
-  readerTitle.contentEditable = "true";
-  readerTitle.classList.add("is-editing");
+  // Plain text on open: no box and no cursor. A tap on the note makes it editable (see enterReaderEdit)
+  readerEditing = false;
+  body.contentEditable = "false";
+  body.classList.remove("is-editing");
+  readerTitle.contentEditable = "false";
+  readerTitle.classList.remove("is-editing");
   applyReaderSize();
   applyReadingTheme(readingTheme);
   $("#reader").showModal();
+  // Open as plain text: no cursor or box until the note is tapped
+  document.activeElement?.blur();
+  startLiveSession(id, unsent);
   if (opts.parsed) highlightMatches(opts.parsed, opts.hit ?? 0);
   else $("#hit-bar").classList.add("hidden");
 }
@@ -1249,51 +1283,371 @@ let readerEditing = false;
 
 const readerTitle = $("#reader-title");
 
-async function finishReaderEdit() {
-  if (!readerEditing) return;
+// A tap on the open note makes the title and text editable, and puts the cursor where it was tapped.
+function enterReaderEdit(e) {
+  if (readerEditing || !currentNote) return;
+  // Caret position is read before the text becomes editable, at the tapped point
+  let range = null;
+  if (document.caretPositionFromPoint) {
+    const pos = document.caretPositionFromPoint(e.clientX, e.clientY);
+    if (pos) {
+      range = document.createRange();
+      range.setStart(pos.offsetNode, pos.offset);
+      range.collapse(true);
+    }
+  } else if (document.caretRangeFromPoint) {
+    range = document.caretRangeFromPoint(e.clientX, e.clientY);
+  }
+  readerEditing = true;
+  readerBody.contentEditable = "true";
+  readerBody.classList.add("is-editing");
+  readerTitle.contentEditable = "true";
+  readerTitle.classList.add("is-editing");
+  const tapped = e.currentTarget;
+  tapped.focus();
+  if (range && tapped.contains(range.startContainer)) {
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+}
+
+function finishReaderEdit() {
   readerEditing = false;
-  const title = titleCase(readerTitle.innerText.replace(/\s+/g, " ").trim()) || "Untitled Note";
   readerBody.contentEditable = "false";
   readerBody.classList.remove("is-editing");
   readerTitle.contentEditable = "false";
   readerTitle.classList.remove("is-editing");
-  readerTitle.textContent = title;
-  if (!currentNote) return;
-  // Read the full addresses back out of the short link labels, so the saved text keeps them
-  readerBody.querySelectorAll("a[data-url]").forEach((a) => a.replaceWith(document.createTextNode(a.dataset.url)));
-  const text = readerBody.innerText.replace(/\n$/, "");
-  const html = sanitizeNoteHtml(readerBody.innerHTML);
-  readerBody.innerHTML = html; // show the saved version (short link labels again)
-  const sameText = text === (currentNote.content || "");
-  const sameHtml = currentNote.html ? html === sanitizeNoteHtml(currentNote.html) : !readerBody.querySelector("img, a");
-  if (sameText && title === currentNote.title && sameHtml) return;
-  if (bytesOf(text) + bytesOf(html || "") > MAX_NOTE_BYTES) return toast("Too Large. Use Fewer or Smaller Pictures.");
-  try {
-    await saveNote({ id: currentNote.id, title, content: text, html });
-    toast("Note Saved");
-  } catch (err) {
-    toast(`Couldn't Save Note: ${err.message}`);
-  }
+  readerTitle.textContent = normTitle(readerTitle.textContent);
+  // Whatever is still unsent goes to the server in the background; the reader closes straight away
+  const session = live;
+  const local = session ? readLive() : null;
+  live = null;
+  clearTimeout(syncTimer);
+  if (session) closeLive(session, local);
 }
 
-// Links in an editable note don't open by themselves, so a tapped link pill opens here
+// Links don't open by themselves in the note, so a tapped link pill opens here and does not start editing
 readerBody.addEventListener("click", (e) => {
   const link = e.target.closest("a[href]");
-  if (link) window.open(link.href, "_blank", "noopener,noreferrer");
+  if (link) {
+    window.open(link.href, "_blank", "noopener,noreferrer");
+    return;
+  }
+  enterReaderEdit(e);
 });
+readerTitle.addEventListener("click", enterReaderEdit);
 
 async function closeReader() {
   await finishReaderEdit();
   $("#reader").close();
 }
 $("#reader").addEventListener("cancel", (e) => {
-  if (readerEditing) {
-    e.preventDefault();
-    closeReader();
-  }
+  e.preventDefault();
+  closeReader();
 });
 
 $("#reader-close").addEventListener("click", closeReader);
+
+/* ============ Live Sync (the note open in the reader) ============
+   While a note is open, each change is sent to the cloud a moment after typing pauses, and changes made on
+   other devices appear on screen straight away. Every save starts from the latest copy on the server and merges
+   the two sets of edits letter by letter, so edits from two devices are combined, never overwritten.
+   Only when the very same letters were changed on two devices at once is your version kept as a "(Copy)" note. */
+const SYNC_DELAY = 0; // send right away: no waiting for typing to pause
+const RETRY_DELAY = 5000; // ms before trying again after a failed save
+const PENDING_KEY = "mm-pending-notes"; // edits that couldn't be saved yet, kept on this device
+let live = null; // { id, base: { title, html }, needsTidy } for the note open in the reader
+let syncTimer = null;
+let retryTimer = null;
+let syncBusy = false;
+let composing = false; // a keyboard is building a word (phones), so don't redraw the text yet
+let remoteWaiting = false;
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const normTitle = (t) => titleCase(String(t ?? "").replace(/\s+/g, " ").trim()) || "Untitled Note";
+const bodyHtmlOf = (n) => (n.html ? sanitizeNoteHtml(n.html) : textToParagraphs(n.content || "")); // older notes: paragraphs from text
+
+// The body as it is read back from the page: links shown short are read back as their full address
+function readBody(root) {
+  const copy = root.cloneNode(true);
+  copy.querySelectorAll("a[data-url]").forEach((a) => a.replaceWith(document.createTextNode(a.dataset.url)));
+  return sanitizeNoteHtml(copy.innerHTML);
+}
+const bodyRepr = (html) => {
+  const tmp = document.createElement("div");
+  tmp.innerHTML = html;
+  return readBody(tmp);
+};
+const readTitle = () => normTitle(readerTitle.textContent);
+const readLive = () => ({ title: readTitle(), html: readBody(readerBody) });
+const sameDoc = (a, b) => a.title === b.title && a.html === b.html;
+
+// Combines two sets of changes made to the same note. Returns the merged note, or null if they clash.
+function mergeDocs(base, theirs, mine) {
+  let title;
+  if (theirs.title === base.title) title = mine.title;
+  else if (mine.title === base.title || mine.title === theirs.title) title = theirs.title;
+  else return null;
+  const html = merge3(base.html, theirs.html, mine.html);
+  return html === null ? null : { title, html };
+}
+
+// Keeps the caret where it is while the text is redrawn
+function keepCaret(el, change) {
+  const sel = window.getSelection();
+  let offset = null;
+  if (sel.rangeCount && el.contains(sel.anchorNode)) {
+    const r = document.createRange();
+    r.setStart(el, 0);
+    r.setEnd(sel.anchorNode, sel.anchorOffset);
+    offset = r.toString().length;
+  }
+  change();
+  if (offset === null) return;
+  let left = offset;
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (left <= node.data.length) {
+      const r = document.createRange();
+      r.setStart(node, left);
+      r.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(r);
+      return;
+    }
+    left -= node.data.length;
+  }
+}
+
+// Shows a note's title and body on screen (only what changed is redrawn)
+function showRepr(target) {
+  if (readTitle() !== target.title) keepCaret(readerTitle, () => (readerTitle.textContent = target.title));
+  const html = sanitizeNoteHtml(target.html);
+  if (readBody(readerBody) !== html) keepCaret(readerBody, () => (readerBody.innerHTML = html));
+}
+
+// Edits that didn't reach the server are kept on this device until they do
+const pendingEdits = () => {
+  try {
+    return JSON.parse(localStorage.getItem(PENDING_KEY)) || {};
+  } catch {
+    return {};
+  }
+};
+function setPendingEdits(all) {
+  if (Object.keys(all).length) localStorage.setItem(PENDING_KEY, JSON.stringify(all));
+  else localStorage.removeItem(PENDING_KEY);
+}
+function savePendingEdit(id, base, local) {
+  setPendingEdits({ ...pendingEdits(), [id]: { base, local } });
+}
+function clearPendingEdit(id) {
+  const all = pendingEdits();
+  delete all[id];
+  setPendingEdits(all);
+}
+
+// Writes a note's text to the server. It runs as a transaction, so it always starts from the latest server copy.
+// Returns { status, doc } where doc is the note as it now stands on the server ("saved", "same", "gone")
+// or the server's version when a copy had to be made ("copy").
+async function pushNote(id, base, local, { tidy }) {
+  const ref = doc(db, "users", user.uid, "notes", id);
+  let outcome;
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) {
+      outcome = { status: "gone" };
+      return;
+    }
+    const data = snap.data();
+    const server = { title: normTitle(data.title), html: bodyRepr(bodyHtmlOf(data)) };
+    const merged = mergeDocs(base, server, local);
+    if (!merged) {
+      outcome = { status: "copy", doc: server };
+      return;
+    }
+    const html = tidy && merged.html ? tidyNote({ html: merged.html }).html : merged.html;
+    const candidate = { title: merged.title, html: bodyRepr(html) };
+    if (sameDoc(candidate, server)) {
+      outcome = { status: "same", doc: server };
+      return;
+    }
+    const payload = {
+      title: merged.title,
+      content: htmlToText(html),
+      html: html || null,
+      updatedAt: serverTimestamp(),
+    };
+    if (tidy) payload.tidyVersion = TIDY_VERSION;
+    tx.set(ref, payload, { merge: true });
+    outcome = { status: "saved", doc: candidate };
+  });
+  return outcome;
+}
+
+// Shows the sync state under the note's title, so it's clear whether changes are going through
+function syncStatus(text, bad = false) {
+  const el = $("#sync-status");
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle("bad", bad);
+}
+
+// Sends the note's current text. Returns true once it's safely on the server (or there was nothing to send).
+async function syncNow(session, local, { final = false } = {}) {
+  if (!user) return false;
+  if (sameDoc(local, session.base) && !(final && session.needsTidy)) return true;
+  if (live === session) syncStatus("Saving…");
+  if (bytesOf(local.html) > MAX_NOTE_BYTES) {
+    toast("Too Large. Use Fewer or Smaller Pictures.");
+    return false;
+  }
+  if (syncBusy) {
+    scheduleSync();
+    return false;
+  }
+  syncBusy = true;
+  try {
+    const out = await pushNote(session.id, session.base, local, { tidy: final });
+    if (out.status === "gone") {
+      session.base = local;
+      toast("This Note Was Deleted Forever");
+      return true;
+    }
+    if (out.status === "copy") {
+      // The same words were changed on two devices at once: keep this version as a copy, show the server's
+      await saveNote({ title: `${local.title} (Copy)`, html: local.html });
+      session.base = out.doc;
+      if (live === session) showRepr(out.doc);
+      toast("Changed On Another Device At The Same Time. Your Version Is Saved As a Copy.");
+      return true;
+    }
+    session.base = out.doc;
+    if (out.status === "saved") session.needsTidy = !final;
+    if (final && out.status !== "copy") session.needsTidy = false;
+    if (live === session && sameDoc(readLive(), local) && !sameDoc(readLive(), out.doc)) showRepr(out.doc);
+    if (live === session) syncStatus("Live: saved");
+    console.info("[sync] pushed", out.status, session.id);
+    return true;
+  } catch (err) {
+    console.error("[sync] push failed", err);
+    if (live === session) syncStatus(`Not synced yet: ${err.code || err.message}. Your text is kept.`, true);
+    clearTimeout(retryTimer);
+    if (!final) retryTimer = setTimeout(scheduleSync, RETRY_DELAY);
+    return false;
+  } finally {
+    syncBusy = false;
+  }
+}
+
+function scheduleSync() {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(async () => {
+    if (!live) return;
+    const session = live;
+    const saved = await syncNow(session, readLive());
+    if (saved && live === session && !sameDoc(readLive(), session.base)) scheduleSync(); // typed more while saving
+  }, SYNC_DELAY);
+}
+
+// Runs when the reader closes: sends the final, tidied text
+async function closeLive(session, local) {
+  while (syncBusy) await wait(100);
+  const hadChanges = !sameDoc(local, session.base) || session.needsTidy;
+  const sent = await syncNow(session, local, { final: true }).catch(() => false);
+  if (sent) clearPendingEdit(session.id);
+  else savePendingEdit(session.id, session.base, local);
+  if (sent && hadChanges) toast("Note Saved");
+}
+
+function startLiveSession(id, unsent) {
+  if (unsent) {
+    // Resume edits that didn't reach the server last time, against the base they were made from
+    live = { id, base: unsent.base, needsTidy: true };
+    clearPendingEdit(id);
+    scheduleSync();
+  } else {
+    live = { id, base: readLive(), needsTidy: false };
+  }
+}
+
+// Changes made on another device arrive here and are merged into the note that is open
+function applyRemoteToReader() {
+  if (!live) return;
+  const n = notes.find((x) => x.id === live.id);
+  if (!n) return;
+  const server = { title: normTitle(n.title), html: bodyRepr(bodyHtmlOf(n)) };
+  if (sameDoc(server, live.base)) return; // nothing new (this includes our own saves coming back)
+  console.info("[sync] change arrived from the server", live.id);
+  if (composing) {
+    remoteWaiting = true;
+    return;
+  }
+  const local = readLive();
+  if (sameDoc(local, live.base)) {
+    live.base = server;
+    showRepr(server);
+    syncStatus("Updated from another device");
+    return;
+  }
+  const merged = mergeDocs(live.base, server, local);
+  live.base = server;
+  if (merged) {
+    showRepr(merged);
+    scheduleSync();
+  } else {
+    // Same words changed on both devices: show the other device's version, keep yours as a copy
+    showRepr(server);
+    saveNote({ title: `${local.title} (Copy)`, html: local.html });
+    toast("Changed On Another Device At The Same Time. Your Version Is Saved As a Copy.");
+  }
+}
+
+// Edits made on this device go to the server a moment after typing pauses
+// "Composing" is the keyboard building a word. It only holds back changes arriving from other devices,
+// and clears itself when the composition ends, when typing continues normally, or after a short pause.
+let compositionTimer = null;
+function setComposing(on) {
+  composing = on;
+  clearTimeout(compositionTimer);
+  if (on) compositionTimer = setTimeout(() => setComposing(false), 2000);
+  else if (remoteWaiting) {
+    remoteWaiting = false;
+    applyRemoteToReader();
+  }
+}
+document.addEventListener("input", (e) => {
+  if (!live || !e.target.matches?.("#reader-title, #reader-body")) return;
+  if (!e.isComposing && composing) setComposing(false);
+  scheduleSync();
+});
+for (const el of [readerTitle, readerBody]) {
+  el.addEventListener("compositionstart", () => setComposing(true));
+  el.addEventListener("compositionend", () => {
+    setComposing(false);
+    scheduleSync();
+  });
+}
+
+// Edits that failed to save earlier are sent again, whenever the app is online
+async function retryPendingEdits() {
+  if (!user) return;
+  const all = pendingEdits();
+  for (const id of Object.keys(all)) {
+    if (live?.id === id) continue;
+    const { base, local } = all[id];
+    try {
+      const out = await pushNote(id, base, local, { tidy: true });
+      if (out.status === "copy") await saveNote({ title: `${local.title} (Copy)`, html: local.html });
+      clearPendingEdit(id);
+    } catch {
+      // still offline: kept, and tried again later
+    }
+  }
+}
+window.addEventListener("online", retryPendingEdits);
+setInterval(retryPendingEdits, 30000);
 
 /* Composer (new / edit) */
 function openComposer(note = null) {
@@ -1404,7 +1758,9 @@ function renderList(items, listSel, emptySel, emptyHtml, name) {
     .map((f, i) => {
       // Instagram embeds are cropped to the video itself (see .embed iframe in styles.css)
       const media =
-        f.kind === "drive"
+        f.kind === "profile"
+          ? `<div class="embed profile"><a href="${esc(f.url)}" target="_blank" rel="noopener noreferrer"><strong>@${esc(f.url.split("/").filter(Boolean).pop())}</strong><span>Open Instagram Profile</span></a></div>`
+        : f.kind === "drive"
           ? `<div class="embed drive"><iframe src="${esc(f.embed)}" title="Google Drive Video" loading="${i < 4 ? "eager" : "lazy"}" allow="autoplay; fullscreen" allowfullscreen></iframe></div>`
           : f.kind === "video"
           ? `<div class="embed video"><video src="${esc(f.src)}" controls playsinline preload="metadata"></video></div>`
@@ -1629,6 +1985,7 @@ setView("notes"); // always open on Mentor Notes
 let shareResolve = null;
 function askDestination(kind) {
   $("#share-hint").textContent = `Where Should This ${LABEL[kind]} Go?`;
+  $("#share-creators-btn").classList.toggle("hidden", kind !== "profile"); // Creators is only offered for profiles
   $("#share-dialog").showModal();
   return new Promise((resolve) => (shareResolve = resolve));
 }
@@ -1644,6 +2001,166 @@ $("#share-dialog").addEventListener("click", (e) => {
   else if (e.target.closest("#share-cancel, #share-close")) closeShare(null);
 });
 $("#share-dialog").addEventListener("close", () => closeShare(null));
+
+/* ============ Recall and Strengthen ============
+   A checklist of your mentor notes to go over again. Each item is a live link to its note: reading or editing it
+   changes the note itself. Ticking an item off removes it from this list only; the note stays where it is. */
+$("#recall-start-btn").addEventListener("click", recallAllNotes);
+
+async function recallAllNotes() {
+  const ids = notes.filter((n) => !n.deletedAt).map((n) => n.id);
+  if (!ids.length) return toast("No Notes To Recall Yet");
+  // Writes in batches of 400, well under Firestore's limit of 500 per batch
+  for (let i = 0; i < ids.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const id of ids.slice(i, i + 400)) {
+      batch.set(doc(db, "users", user.uid, "recall", id), { noteId: id, addedAt: serverTimestamp() }, { merge: true });
+    }
+    await batch.commit();
+  }
+  toast(`${ids.length} Notes Added To Recall and Strengthen`);
+}
+
+// Empties the checklist. The notes themselves are not touched; Recall and Strengthen brings the list back.
+$("#recall-clear-btn").addEventListener("click", async () => {
+  const items = [...recallItems];
+  if (!items.length) return toast("Recall List Is Already Empty");
+  for (let i = 0; i < items.length; i += 400) {
+    const batch = writeBatch(db);
+    for (const r of items.slice(i, i + 400)) batch.delete(doc(db, "users", user.uid, "recall", r.id));
+    await batch.commit();
+  }
+  toast("Recall List Cleared");
+});
+
+function renderRecall() {
+  const order = new Map(sortedNotes().map((n, i) => [n.id, i]));
+  const items = recallItems
+    .map((r) => notes.find((n) => n.id === r.noteId))
+    .filter((n) => n && !n.deletedAt)
+    .sort((a, b) => (order.get(a.id) ?? Infinity) - (order.get(b.id) ?? Infinity));
+  $("#recall-list").innerHTML = items
+    .map(
+      (n) => `
+      <div class="recall-item">
+        <button class="recall-check" type="button" data-recall-done="${esc(n.id)}" title="Done" aria-label="Done: ${esc(n.title)}">${icon("check")}</button>
+        <button class="recall-open" type="button" data-recall-open="${esc(n.id)}">
+          <strong>${esc(n.title)}</strong>
+        </button>
+      </div>`,
+    )
+    .join("");
+}
+
+$("#recall-list").addEventListener("click", async (e) => {
+  const done = e.target.closest("[data-recall-done]");
+  const open = e.target.closest("[data-recall-open]");
+  if (done) {
+    await deleteDoc(doc(db, "users", user.uid, "recall", done.dataset.recallDone));
+  } else if (open) {
+    openReader(open.dataset.recallOpen);
+  }
+});
+
+/* ============ Creators ============
+   Instagram profiles shared from the phone. Each one is saved with what it's for. */
+const NOT_CREATORS = new Set(["p", "reel", "reels", "tv", "explore", "stories", "accounts", "direct", "about", "developer", "legal", "privacy", "terms"]);
+
+// Accepts instagram.com/<username>, with or without www., a trailing slash or a query string
+function parseCreator(text) {
+  const m = text?.match(/https?:\/\/(?:www\.|m\.)?instagram\.com\/([A-Za-z0-9._]{1,30})\/?(?:[?#]\S*)?(?=\s|$)/i);
+  if (!m || NOT_CREATORS.has(m[1].toLowerCase())) return null;
+  return { username: m[1], url: `https://www.instagram.com/${m[1]}/` };
+}
+
+let creatorResolve = null;
+function askCreatorPurpose(creator) {
+  $("#creator-hint").textContent = `@${creator.username}: What Is This For?`;
+  $("#creator-purpose").value = "";
+  $("#creator-dialog").showModal();
+  $("#creator-purpose").focus();
+  return new Promise((resolve) => (creatorResolve = resolve));
+}
+function closeCreatorDialog(purpose) {
+  const resolve = creatorResolve;
+  creatorResolve = null;
+  if ($("#creator-dialog").open) $("#creator-dialog").close();
+  resolve?.(purpose);
+}
+$("#creator-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  closeCreatorDialog($("#creator-purpose").value.trim() || "Saved");
+});
+$("#creator-cancel").addEventListener("click", () => closeCreatorDialog(null));
+$("#creator-close").addEventListener("click", () => closeCreatorDialog(null));
+$("#creator-dialog").addEventListener("close", () => closeCreatorDialog(null));
+
+async function saveSharedCreator(creator) {
+  const purpose = await askCreatorPurpose(creator);
+  if (purpose === null) return toast("Not Saved. Share It Again to Save It.");
+  await setDoc(
+    doc(db, "users", user.uid, "creators", creator.username.toLowerCase()),
+    { username: creator.username, url: creator.url, purpose, createdAt: serverTimestamp() },
+    { merge: true },
+  );
+  setView("creators");
+  toast(`Saved @${creator.username}`);
+}
+
+// Manual add: paste a profile link or type a username
+$("#creator-add-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const input = $("#creator-input");
+  const text = input.value.trim();
+  let creator = parseCreator(text);
+  if (!creator) {
+    const m = text.match(/^@?([A-Za-z0-9._]{1,30})$/);
+    if (m && !NOT_CREATORS.has(m[1].toLowerCase())) creator = { username: m[1], url: `https://www.instagram.com/${m[1]}/` };
+  }
+  if (!creator) return toast("That Doesn't Look Like an Instagram Profile");
+  await saveSharedCreator(creator);
+  input.value = "";
+});
+
+// A profile saved to Mentor Feed or Mentor Wisdom: a card with a link to the profile
+async function saveProfileItem(creator, where) {
+  const data = {
+    kind: "profile",
+    url: creator.url,
+    embed: creator.url, // stored as the link (Firestore doesn't accept empty fields)
+    createdAt: serverTimestamp(),
+  };
+  const id = `profile_${creator.username.toLowerCase()}`;
+  await setDoc(doc(db, "users", user.uid, where, id), data, { merge: true });
+  toast(`Saved To ${where === "feed" ? "Your Feed" : "Mentor Wisdom"} (Profile)`);
+  setView(where);
+}
+
+function renderCreators() {
+  $("#creators-list").innerHTML = creators
+    .map(
+      (c) => `
+      <div class="creator-card">
+        <div class="creator-info">
+          <strong>@${esc(c.username)}</strong>
+          <span class="muted">${esc(c.purpose || "")}</span>
+        </div>
+        <div class="creator-actions">
+          <a class="creator-icon" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" title="Open profile" aria-label="Open @${esc(c.username)}">${icon("external")}</a>
+          <button class="creator-icon danger" type="button" data-creator-remove="${esc(c.id)}" title="Remove" aria-label="Remove @${esc(c.username)}">${icon("trash")}</button>
+        </div>
+      </div>`,
+    )
+    .join("");
+  const empty = $("#creators-empty");
+  empty.classList.toggle("hidden", creators.length > 0);
+  empty.innerHTML = creators.length ? "" : "<p>No Creators Yet.</p><p>Share an Instagram Profile to <strong>My Mentors</strong> and Say What It's For.</p>";
+}
+
+$("#creators-list").addEventListener("click", async (e) => {
+  const remove = e.target.closest("[data-creator-remove]");
+  if (remove) await deleteDoc(doc(db, "users", user.uid, "creators", remove.dataset.creatorRemove));
+});
 
 /* ============ Shared-To-App Inbox (Android Share Sheet) ============ */
 // The service worker stores anything shared to the app in this cache.
@@ -1677,7 +2194,14 @@ async function processShareInbox() {
     const raw = [payload.title, payload.text, payload.url].filter(Boolean).join("\n").trim();
     if (raw) {
       const ig = parseInstagram(raw) || parseDrive(raw);
-      if (ig) {
+      const creator = ig ? null : parseCreator(raw);
+      if (creator) {
+        const where = await askDestination("profile");
+        if (where === "creators") await saveSharedCreator(creator);
+        else if (where === "feed") await saveProfileItem(creator, "feed");
+        else if (where === "wisdom") await saveProfileItem(creator, "wisdom");
+        else toast("Not Saved. Share It Again to Save It.");
+      } else if (ig) {
         const where = await askDestination(ig.kind);
         if (where === "wisdom") {
           await saveWisdomItem(ig, captionFrom(raw));

@@ -94,6 +94,21 @@
         <div id="notes-empty" class="empty hidden"></div>
       </section>
 
+      <!-- Recall and Strengthen -->
+      <section id="view-recall" class="view" aria-label="Recall and Strengthen">
+        <div class="view-head">
+          <div>
+            <p class="eyebrow">Your Mentor Notes</p>
+            <h2 class="display">Recall and Strengthen</h2>
+          </div>
+        </div>
+        <div class="recall-start">
+          <button id="recall-start-btn" class="btn primary recall-big" type="button"><span data-icon="bicep"></span> Recall and Strengthen</button>
+          <button id="recall-clear-btn" class="btn ghost recall-big" type="button">Clear</button>
+        </div>
+        <div id="recall-list" class="recall-list"></div>
+      </section>
+
       <!-- Feed -->
       <section id="view-feed" class="view" aria-label="Mentor Feed">
         <div class="view-head">
@@ -133,17 +148,37 @@
         <div id="wisdom-list" class="feed"></div>
         <div id="wisdom-empty" class="empty hidden"></div>
       </section>
+      <!-- Creators -->
+      <section id="view-creators" class="view" aria-label="Creators">
+        <div class="view-head">
+          <div>
+            <h2 class="display">Instagram Creators</h2>
+          </div>
+        </div>
+        <form id="creator-add-form" class="add-link" autocomplete="off">
+          <input id="creator-input" class="field" type="text" placeholder="Paste an Instagram Profile Link or @username…" required />
+          <button class="btn primary" type="submit"><span data-icon="plus"></span> Add</button>
+        </form>
+        <div id="creators-list" class="creators"></div>
+        <div id="creators-empty" class="empty hidden"></div>
+      </section>
     </main>
 
     <nav class="dock" aria-label="Main Navigation">
       <button class="dock-btn is-active" type="button" data-view="notes" aria-label="Notes">
         <span data-icon="book"></span><span class="tip">Notes</span>
       </button>
+      <button class="dock-btn" type="button" data-view="recall" aria-label="Recall and Strengthen">
+        <span data-icon="bicep"></span><span class="tip">Recall and Strengthen</span>
+      </button>
       <button class="dock-btn" type="button" data-view="feed" aria-label="Feed">
         <span data-icon="feed"></span><span class="tip">Feed</span>
       </button>
       <button class="dock-btn" type="button" data-view="wisdom" aria-label="Mentor Wisdom">
         <span data-icon="bulb"></span><span class="tip">Mentor Wisdom</span>
+      </button>
+      <button class="dock-btn" type="button" data-view="creators" aria-label="Instagram Creators">
+        <span data-icon="creator"></span><span class="tip">Instagram Creators</span>
       </button>
     </nav>
   </div>
@@ -156,6 +191,7 @@
         <button class="icon-btn" type="button" id="reader-theme-btn" title="Change Reading Theme" aria-label="Change Reading Theme"><span data-icon="palette"></span></button>
         <button class="icon-btn" type="button" id="reader-close" aria-label="Close"><span data-icon="close"></span></button>
       </div>
+      <p id="sync-status" class="sync-status" aria-live="polite"></p>
       <div id="hit-bar" class="hit-bar hidden">
         <button type="button" id="hit-prev" aria-label="Previous match">‹</button>
         <span id="hit-count"></span>
@@ -218,6 +254,24 @@
     </div>
   </dialog>
 
+  <!-- Shared Instagram profile: what is it for? -->
+  <dialog id="creator-dialog" aria-labelledby="creator-heading">
+    <div class="sheet compose">
+      <div class="sheet-head">
+        <h3 id="creator-heading">What Is This For?</h3>
+        <button class="icon-btn" type="button" id="creator-close" aria-label="Close"><span data-icon="close"></span></button>
+      </div>
+      <form id="creator-form" class="compose-body" autocomplete="off">
+        <p id="creator-hint" class="muted hint"></p>
+        <input id="creator-purpose" class="field" type="text" maxlength="200" placeholder="e.g. How to prepare for interviews" required />
+        <div class="compose-actions">
+          <button class="btn ghost" type="button" id="creator-cancel">Cancel</button>
+          <button class="btn primary" type="submit">Save</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
   <!-- Shared Instagram or Drive link: choose Mentor Feed or Mentor Wisdom -->
   <dialog id="share-dialog" aria-labelledby="share-heading">
     <div class="sheet compose">
@@ -230,6 +284,7 @@
         <div class="share-choices">
           <button class="btn primary" type="button" data-share-to="feed"><span data-icon="feed"></span> Mentor Feed</button>
           <button class="btn primary" type="button" data-share-to="wisdom"><span data-icon="bulb"></span> Mentor Wisdom</button>
+          <button class="btn primary hidden" type="button" id="share-creators-btn" data-share-to="creators"><span data-icon="creator"></span> Instagram Creators</button>
         </div>
         <div class="compose-actions">
           <button class="btn ghost" type="button" id="share-cancel">Cancel</button>
