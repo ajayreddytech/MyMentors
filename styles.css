@@ -874,7 +874,7 @@ dialog[open] { animation: fade-in 0.25s ease both; }
 
 /* ============ Recall and Strengthen ============ */
 .recall-start { display: flex; justify-content: center; flex-wrap: nowrap; gap: 10px; margin: 8px 0 28px; }
-.recall-big { padding: 16px 26px; font-size: 16px; }
+.recall-big { padding: 16px 20px; font-size: 16px; }
 .embed.profile { display: flex; align-items: center; justify-content: center; min-height: 120px; }
 .embed.profile a { display: flex; flex-direction: column; gap: 6px; align-items: center; text-decoration: none; color: var(--text); padding: 24px; }
 .embed.profile strong { font-size: 20px; }
@@ -907,6 +907,16 @@ dialog[open] { animation: fade-in 0.25s ease both; }
 .creator-card {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
   padding: 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface);
+}
+.creator-card { cursor: pointer; transition: border-color 0.2s, background 0.2s; }
+.creator-card:hover, .creator-card:focus-visible { border-color: var(--a2); background: var(--surface-strong); }
+.creator-main { display: flex; align-items: center; gap: 14px; min-width: 0; flex: 1; }
+.creator-avatar {
+  flex: none; width: 52px; height: 52px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: linear-gradient(135deg, var(--a2), var(--a3));
+  color: var(--on-accent); font-weight: 800; font-size: 22px;
+  box-shadow: 0 8px 20px -10px var(--a2);
 }
 .creator-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .creator-info strong { font-size: 16px; overflow-wrap: anywhere; }

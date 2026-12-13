@@ -2140,10 +2140,12 @@ function renderCreators() {
   $("#creators-list").innerHTML = creators
     .map(
       (c) => `
-      <div class="creator-card">
+      <div class="creator-card" data-url="${esc(c.url)}" title="Open @${esc(c.username)}">
+        <div class="creator-main">
         <div class="creator-info">
           <strong>@${esc(c.username)}</strong>
           <span class="muted">${esc(c.purpose || "")}</span>
+        </div>
         </div>
         <div class="creator-actions">
           <a class="creator-icon" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" title="Open profile" aria-label="Open @${esc(c.username)}">${icon("external")}</a>
@@ -2157,9 +2159,13 @@ function renderCreators() {
   empty.innerHTML = creators.length ? "" : "<p>No Creators Yet.</p><p>Share an Instagram Profile to <strong>My Mentors</strong> and Say What It's For.</p>";
 }
 
+// Tapping anywhere on a card opens the profile, except the Remove button (and the open arrow, which does the same)
 $("#creators-list").addEventListener("click", async (e) => {
   const remove = e.target.closest("[data-creator-remove]");
-  if (remove) await deleteDoc(doc(db, "users", user.uid, "creators", remove.dataset.creatorRemove));
+  if (remove) return deleteDoc(doc(db, "users", user.uid, "creators", remove.dataset.creatorRemove));
+  if (e.target.closest("a.creator-icon")) return;
+  const card = e.target.closest(".creator-card");
+  if (card) window.open(card.dataset.url, "_blank", "noopener,noreferrer");
 });
 
 /* ============ Shared-To-App Inbox (Android Share Sheet) ============ */
